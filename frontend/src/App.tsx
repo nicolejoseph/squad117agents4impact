@@ -10,26 +10,6 @@ import { normalizeAnalysisResponse } from './utils/normalizeContract';
 type ScreenMode = 'CAPTURE' | 'OUTPUT' | 'EQUITY_AUDIT';
 type OutputTab = 'BRIEF' | 'PRINTOUT';
 
-const DEFAULT_PRESETS: IntakePreset[] = [
-  {
-    id: 'bronx-corroborated',
-    title: 'Heat / leak + Monday court',
-    subtitle: '1600 Block Metropolitan Ave · corroborated',
-    borough: 'Bronx',
-    expected_status: 'CORROBORATED',
-    notes:
-      'Monday 9:30 AM nonpayment hearing, Bronx Housing Court. Tenant on 1600 Block Metropolitan Ave in the Bronx. Radiators cold since Thursday — super said boiler is being looked at. Water stain on bedroom ceiling from upstairs leak and mold forming near window. Two kids under 10. Spanish-speaking household, interpreter present. No prior HP action.',
-  },
-  {
-    id: 'bronx-silent',
-    title: 'Silent block · severe mold',
-    subtitle: 'Bronx tract 36005019700 · fallback path',
-    borough: 'Bronx',
-    expected_status: 'SILENT_BLOCK_FALLBACK',
-    notes:
-      'Friday 10:00 AM nonpayment hearing, Bronx Housing Court. Tenant in Bronx tract 36005019700. Severe mold across bathroom ceiling and bedroom wall, damp drywall, two months rent arrears. Family of four, household below 50% AMI. No open 311 complaint on the block — prior building complaint was closed earlier this year.',
-  },
-];
 
 export const App: React.FC = () => {
   const [screen, setScreen] = useState<ScreenMode>('CAPTURE');
@@ -37,13 +17,11 @@ export const App: React.FC = () => {
   const [activeTab, setActiveTab] = useState<OutputTab>('BRIEF');
   const [printoutLang, setPrintoutLang] = useState<'EN' | 'ES'>('EN');
 
-  const [presets, setPresets] = useState<IntakePreset[]>(DEFAULT_PRESETS);
-  const [notes, setNotes] = useState<string>(DEFAULT_PRESETS[0].notes);
-  const [selectedPresetId, setSelectedPresetId] = useState<string | undefined>(
-    DEFAULT_PRESETS[0].id
-  );
+  const [presets, setPresets] = useState<IntakePreset[]>([]);
+  const [notes, setNotes] = useState<string>('');
+  const [selectedPresetId, setSelectedPresetId] = useState<string | undefined>(undefined);
   const hasEditedNotesRef = useRef<boolean>(false);
-  const selectedPresetIdRef = useRef<string | undefined>(DEFAULT_PRESETS[0].id);
+  const selectedPresetIdRef = useRef<string | undefined>(undefined);
 
   useEffect(() => {
     selectedPresetIdRef.current = selectedPresetId;
@@ -52,7 +30,7 @@ export const App: React.FC = () => {
   const [analysis, setAnalysis] = useState<IntakeAnalysisResponse | null>(null);
   const [isAnalyzing, setIsAnalyzing] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [shiftCasesCount, setShiftCasesCount] = useState<number>(11);
+  const [shiftCasesCount, setShiftCasesCount] = useState<number>(0);
 
   const [isApiModalOpen, setIsApiModalOpen] = useState<boolean>(false);
   const [agentUrlOverride, setAgentUrlOverride] = useState<string>(() => {
@@ -69,17 +47,10 @@ export const App: React.FC = () => {
       .then((json) => {
         if (Array.isArray(json.presets) && json.presets.length > 0) {
           setPresets(json.presets);
-          if (
-            selectedPresetIdRef.current === DEFAULT_PRESETS[0].id &&
-            !hasEditedNotesRef.current
-          ) {
-            setNotes(json.presets[0].notes);
-            setSelectedPresetId(json.presets[0].id);
-          }
         }
       })
       .catch(() => {
-        // fallback to DEFAULT_PRESETS
+        // fallback
       });
   }, []);
 
@@ -160,7 +131,7 @@ export const App: React.FC = () => {
               <span className="brand-meta">v0.4 · nyc</span>
             </div>
             <div className="top-nav-right">
-              <span>Shift · {shiftCasesCount} cases · 4 awaiting attorney</span>
+              <span>Shift · {shiftCasesCount} {shiftCasesCount === 1 ? 'case' : 'cases'} analyzed</span>
               <button type="button" className="equity-link-btn" onClick={openEquityAudit}>
                 Equity audit
               </button>
@@ -211,7 +182,7 @@ export const App: React.FC = () => {
                   ? 'Live Vertex Agent Engine'
                   : analysis.source_mode === 'LIVE_ADK_AGENT'
                   ? 'Live ADK Agent'
-                  : 'Demo Engine'}
+                  : 'Standard Engine'}
               </span>
               {activeTab === 'BRIEF' && <span>Analyzed in {analysis.analyzed_seconds}s</span>}
               <button type="button" className="equity-link-btn" onClick={openEquityAudit}>

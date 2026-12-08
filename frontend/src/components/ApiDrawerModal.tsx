@@ -26,7 +26,7 @@ export const ApiDrawerModal: React.FC<ApiDrawerModalProps> = ({
       setPingStatus({
         testing: false,
         success: true,
-        message: 'Built-in Demo Web Service active (no override needed)',
+        message: 'Live Vertex AI Agent Engine active (no override needed)',
       });
       return;
     }
@@ -103,9 +103,10 @@ export const ApiDrawerModal: React.FC<ApiDrawerModalProps> = ({
         </div>
 
         <p style={{ fontSize: '13.5px', color: 'var(--ink-secondary)', marginTop: 0 }}>
-          This service currently serves deterministic NYC demo data implementing{' '}
-          <strong>Shared JSON Contract (Product Brief §6)</strong>. When your Python ADK Agent is
-          ready, link it below (or set <code>AGENT_BACKEND_URL</code> on Cloud Run).
+          This service connects to the live Vertex AI Agent Engine (Reasoning Engine ID:{' '}
+          <code>5447456417659224064</code>) on Google Cloud, implementing the{' '}
+          <strong>Shared JSON Contract (Product Brief §6)</strong> with live habitability vector search over BigQuery.
+          You can also optionally link an external Python ADK Agent URL below.
         </p>
 
         <div className="eyebrow" style={{ marginTop: '18px' }}>
@@ -115,7 +116,7 @@ export const ApiDrawerModal: React.FC<ApiDrawerModalProps> = ({
           <input
             type="url"
             className="followup-input"
-            placeholder="https://your-adk-agent-xyz.run.app (leave blank for built-in Demo Web Service)"
+            placeholder="https://your-adk-agent-xyz.run.app (optional custom ADK Agent URL override)"
             value={draftUrl}
             onChange={(e) => {
               setDraftUrl(e.target.value);
