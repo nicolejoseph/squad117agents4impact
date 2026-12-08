@@ -1,7 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type {
-  FollowUpMessage,
-  FollowUpResponse,
   IntakeAnalysisResponse,
 } from '../types/contract';
 
@@ -64,18 +62,9 @@ export const CaseBriefView: React.FC<CaseBriefViewProps> = ({
   const memoTimerRef = useRef<number | null>(null);
   const scriptTimerRef = useRef<number | null>(null);
 
-  // Multi-turn follow-up state
-  const [followUpInput, setFollowUpInput] = useState('');
-  const [isAskingFollowUp, setIsAskingFollowUp] = useState(false);
-  const [thread, setThread] = useState<
-    Array<{ role: 'user' | 'assistant'; content: string; rule_trace?: string }>
-  >([]);
-
   useEffect(() => {
     setMemoText(data.attorney_memo_draft);
     setShowAllSetAside(false);
-    setThread([]);
-    setFollowUpInput('');
     setCopiedMemo(false);
     setCopiedScript(false);
     setShowEngineTrace(false);
@@ -129,62 +118,6 @@ export const CaseBriefView: React.FC<CaseBriefViewProps> = ({
       setCopiedScript(false);
       setCopyAnnouncement('');
     }, 2200);
-  };
-
-  const askFollowUp = async (questionText: string) => {
-    const trimmed = questionText.trim();
-    if (!trimmed || isAskingFollowUp) return;
-
-    const nextHistory: FollowUpMessage[] = thread.map((m) => ({
-      role: m.role,
-      content: m.content,
-      timestamp: new Date().toISOString(),
-    }));
-
-    setThread((prev) => [...prev, { role: 'user', content: trimmed }]);
-    setFollowUpInput('');
-    setIsAskingFollowUp(true);
-
-    try {
-      const res = await fetch('/api/intake/followup', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          case_id: data.case_id,
-          question: trimmed,
-          case_data: data,
-          history: nextHistory,
-          agent_url_override: agentUrlOverride || undefined,
-        }),
-      });
-      if (!res.ok) {
-        throw new Error(`HTTP ${res.status}`);
-      }
-      const payload: FollowUpResponse = await res.json();
-      setThread((prev) => [
-        ...prev,
-        {
-          role: 'assistant',
-          content: payload.answer || 'No response returned.',
-          rule_trace: payload.rule_trace,
-        },
-      ]);
-      if (payload.suggested_ui_action === 'EXPAND_SET_ASIDE') {
-        setShowAllSetAside(true);
-      } else if (payload.suggested_ui_action === 'SWITCH_TO_PRINTOUT_ES') {
-        window.setTimeout(() => onSwitchToSpanishPrintout(), 900);
-      }
-    } catch {
-      setThread((prev) => [
-        ...prev,
-        {
-          role: 'assistant',
-          content: 'Unable to reach follow-up service. Check network connection.',
-        },
-      ]);
-    } finally {
-      setIsAskingFollowUp(false);
-    }
   };
 
   const renderHighlightedScript = () => {
@@ -253,29 +186,6 @@ export const CaseBriefView: React.FC<CaseBriefViewProps> = ({
       </>
     );
   };
-
-  const firstDecoyId = data.set_aside_311[0]?.request_id;
-  const secondDecoySummary = data.set_aside_311[1]?.summary;
-
-  const quickChips = isCorroborated
-    ? [
-        firstDecoyId
-          ? `Why did you set aside ${firstDecoyId}?`
-          : 'Why were high-similarity records set aside?',
-        secondDecoySummary
-          ? `Why was the ${secondDecoySummary.toLowerCase()} complaint excluded?`
-          : 'Why were closed complaints excluded?',
-        'How does 100-block proof work under RPAPL § 755?',
-        'Translate the Tenant Printout to Spanish',
-      ]
-    : [
-        firstDecoyId
-          ? `Why did you set aside ${firstDecoyId}?`
-          : 'Why were nearby complaints set aside?',
-        'Why is the Habitability Grant blocked?',
-        'Why does One Shot Deal still match with 0 open 311s?',
-        'Translate the Tenant Printout to Spanish',
-      ];
 
   const renderStatuteAndTractSection = () => (
     <div className="two-col-split">
@@ -959,71 +869,6 @@ export const CaseBriefView: React.FC<CaseBriefViewProps> = ({
             </div>
           </div>
         </div>
-      </section>
-
-      {/* Quiet Optional Multi-Turn Follow-up Bar */}
-      <section className="followup-card no-print" aria-label="Case follow-up session">
-        <div className="followup-header">
-          <div className="eyebrow" style={{ marginBottom: 0 }}>
-            CASE INQUIRIES · MULTI-TURN AGENT SESSION
-          </div>
-          <span className="followup-sub-hint">Grounded in NYC housing law and evidence trace</span>
-        </div>
-
-        <div className="followup-chips">
-          {quickChips.map((chip) => (
-            <button
-              key={chip}
-              type="button"
-              className="chip-btn"
-              disabled={isAskingFollowUp}
-              onClick={() => askFollowUp(chip)}
-            >
-              {chip}
-            </button>
-          ))}
-        </div>
-
-        <form
-          className="followup-form"
-          onSubmit={(e) => {
-            e.preventDefault();
-            askFollowUp(followUpInput);
-          }}
-        >
-          <input
-            type="text"
-            className="followup-input"
-            aria-label="Ask a follow-up question about this case"
-            value={followUpInput}
-            onChange={(e) => setFollowUpInput(e.target.value)}
-            placeholder='Ask a follow-up (e.g., "Why did you set aside that boiler complaint?" or "Translate printout to Spanish")'
-          />
-          <button
-            type="submit"
-            className="outline-action-btn"
-            disabled={!followUpInput.trim() || isAskingFollowUp}
-            aria-busy={isAskingFollowUp}
-          >
-            {isAskingFollowUp ? 'Asking…' : 'Ask'}
-          </button>
-        </form>
-
-        {thread.length > 0 && (
-          <div className="followup-thread" aria-live="polite">
-            {thread.map((msg, i) => (
-              <div key={i} className={`followup-msg ${msg.role}`}>
-                <div className="followup-msg-role">
-                  {msg.role === 'user' ? 'Inquiry' : 'Navigator agent response'}
-                </div>
-                <div>{msg.content}</div>
-                {msg.rule_trace && (
-                  <div className="rule-trace-line">Rule trace: {msg.rule_trace}</div>
-                )}
-              </div>
-            ))}
-          </div>
-        )}
       </section>
     </div>
   );
