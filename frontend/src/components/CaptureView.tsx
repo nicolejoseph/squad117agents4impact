@@ -345,10 +345,7 @@ export const CaptureView: React.FC<CaptureViewProps> = ({
         PII and dropped before storage.
       </p>
 
-      <div className="capture-action-row">
-        <span className="invariant-tagline">
-          Vector search proposes · deterministic rules decide
-        </span>
+      <div className="capture-action-row" style={{ justifyContent: 'flex-end' }}>
         <div className="analyze-control-group">
           <kbd className="shortcut-hint" title="Keyboard shortcut to analyze">
             ⌘/Ctrl+Enter
