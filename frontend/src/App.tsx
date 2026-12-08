@@ -186,16 +186,32 @@ export const App: React.FC = () => {
             <div className="top-nav-right">
               <span
                 className={`source-mode-pill ${
-                  analysis.source_mode === 'LIVE_ADK_AGENT' ? 'live' : 'demo'
+                  analysis.source_mode === 'LIVE_VERTEX_AGENT_ENGINE'
+                    ? 'live'
+                    : analysis.source_mode === 'LIVE_ADK_AGENT'
+                    ? 'live'
+                    : 'demo'
                 }`}
+                title={
+                  analysis.source_mode === 'LIVE_VERTEX_AGENT_ENGINE'
+                    ? `Live Vertex AI Reasoning Engine: ${analysis.reasoning_engine_id || '5447456417659224064'}`
+                    : undefined
+                }
               >
                 <span
                   className={`status-dot ${
-                    analysis.source_mode === 'LIVE_ADK_AGENT' ? 'emerald' : 'neutral'
+                    analysis.source_mode === 'LIVE_VERTEX_AGENT_ENGINE' ||
+                    analysis.source_mode === 'LIVE_ADK_AGENT'
+                      ? 'emerald'
+                      : 'neutral'
                   }`}
                   aria-hidden="true"
                 />
-                {analysis.source_mode === 'LIVE_ADK_AGENT' ? 'Live ADK Agent' : 'Demo Engine'}
+                {analysis.source_mode === 'LIVE_VERTEX_AGENT_ENGINE'
+                  ? 'Live Vertex Agent Engine'
+                  : analysis.source_mode === 'LIVE_ADK_AGENT'
+                  ? 'Live ADK Agent'
+                  : 'Demo Engine'}
               </span>
               {activeTab === 'BRIEF' && <span>Analyzed in {analysis.analyzed_seconds}s</span>}
               <button type="button" className="equity-link-btn" onClick={openEquityAudit}>

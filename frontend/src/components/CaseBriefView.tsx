@@ -712,6 +712,105 @@ export const CaseBriefView: React.FC<CaseBriefViewProps> = ({
         </>
       )}
 
+      {/* Live Vertex AI Multi-Agent Trace Card */}
+      {data.agent_trace && data.agent_trace.length > 0 && (
+        <section className="section-card agent-trace-card" aria-label="Live Vertex AI Agent Trace">
+          <div className="card-header-row">
+            <div>
+              <div
+                className="eyebrow"
+                style={{
+                  color: '#047857',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                }}
+              >
+                <span className="status-dot emerald" aria-hidden="true" />
+                LIVE VERTEX AI REASONING ENGINE EXECUTION
+              </div>
+              <h2 className="card-serif-title" style={{ fontSize: '18px', marginTop: '2px' }}>
+                Multi-Agent Coordination & BigQuery Vector Search
+              </h2>
+            </div>
+            <span
+              className="mono-id"
+              style={{ fontSize: '11px', color: 'var(--ink-secondary)' }}
+            >
+              Engine: {data.reasoning_engine_id || '5447456417659224064'}
+            </span>
+          </div>
+
+          <div className="agent-meta-banner">
+            <div>
+              <strong>Framework:</strong> google-adk (Gemini 2.5 Flash)
+            </div>
+            <div>
+              <strong>Orchestrator:</strong> housing_orchestrator
+            </div>
+            <div>
+              <strong>Specialist:</strong> evidence_agent
+            </div>
+            <div>
+              <strong>BigQuery Index:</strong> a4i_housing.complaints_embedded (us.a4i-vertex)
+            </div>
+          </div>
+
+          <div className="agent-trace-timeline">
+            {data.agent_trace.map((step) => (
+              <div key={step.step} className={`agent-trace-item type-${step.type}`}>
+                <div className="agent-trace-step-num">Step {step.step}</div>
+                <div className="agent-trace-body">
+                  <div className="agent-trace-author-row">
+                    <span className="agent-badge">{step.author}</span>
+                    {step.type === 'transfer' && (
+                      <span className="agent-action-tag transfer">
+                        → Transfer to {step.agent_name}
+                      </span>
+                    )}
+                    {step.type === 'tool_call' && (
+                      <span className="agent-action-tag call">
+                        ⚙ Tool: {step.tool_name}
+                      </span>
+                    )}
+                    {step.type === 'tool_response' && (
+                      <span className="agent-action-tag response">
+                        ✓ BigQuery Vector Response (
+                        {step.tool_response?.matches_count ?? 0} matches)
+                      </span>
+                    )}
+                    {step.type === 'agent_synthesis' && (
+                      <span className="agent-action-tag synthesis">
+                        ✦ Synthesis ({step.model_version || 'Gemini 2.5 Flash'})
+                      </span>
+                    )}
+                  </div>
+
+                  {step.tool_args && (
+                    <div className="agent-trace-detail-code">
+                      <strong>Args:</strong> {JSON.stringify(step.tool_args, null, 2)}
+                    </div>
+                  )}
+                  {step.tool_response && (
+                    <div className="agent-trace-detail-code">
+                      <strong>Queried:</strong>{' '}
+                      {step.tool_response.tables_queried?.join(', ') ||
+                        '1010117218695.a4i_housing.complaints_embedded'}
+                      <br />
+                      <strong>Method:</strong>{' '}
+                      {step.tool_response.method || 'BigQuery AI.EMBED + VECTOR_SEARCH'}
+                    </div>
+                  )}
+                  {step.text && (
+                    <div className="agent-trace-text-box">{step.text}</div>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
       {/* Editable Attorney Memo */}
       <section className="section-card">
         <div className="card-header-row">

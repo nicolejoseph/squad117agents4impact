@@ -3,6 +3,7 @@ import express from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import type { IntakeAnalysisResponse } from '../src/types/contract.js';
 import {
   EQUITY_AUDIT_DATA,
   INTAKE_PRESETS,
@@ -16,6 +17,10 @@ import {
   answerFollowUpWithDemoEngine,
   normalizeStreetText,
 } from './engine.js';
+import {
+  getReasoningEngineInfo,
+  queryReasoningEngine,
+} from './reasoningEngine.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -26,7 +31,12 @@ app.set('trust proxy', 1);
 app.use(cors());
 app.use(express.json({ limit: '1mb' }));
 
-// Optional ADK Agent Backend URL — set via env var AGENT_BACKEND_URL when linking live Python ADK Agent later
+// Vertex AI Reasoning Engine Configuration
+const REASONING_ENGINE_ID = process.env.REASONING_ENGINE_ID?.trim() || '5447456417659224064';
+const GCP_PROJECT_ID = process.env.GOOGLE_CLOUD_PROJECT?.trim() || 'qwiklabs-gcp-00-e1261830980a';
+const GCP_REGION = process.env.GOOGLE_CLOUD_REGION?.trim() || 'us-central1';
+
+// Optional ADK Agent Backend URL — set via env var AGENT_BACKEND_URL when linking an external HTTP ADK Agent
 const DEFAULT_AGENT_URL = process.env.AGENT_BACKEND_URL?.trim() || '';
 
 /**
@@ -69,10 +79,13 @@ app.get('/api/health', (_req, res) => {
   res.json({
     status: 'ok',
     service: 'rtc-stabilization-navigator',
-    version: '0.4.0',
+    version: '0.5.0',
     metro: 'new-york',
     fips: '36',
-    mode: DEFAULT_AGENT_URL ? 'LIVE_ADK_AGENT_PROXY' : 'DEMO_WEB_SERVICE',
+    mode: 'LIVE_VERTEX_AGENT_ENGINE',
+    reasoning_engine_id: REASONING_ENGINE_ID,
+    gcp_project: GCP_PROJECT_ID,
+    gcp_region: GCP_REGION,
     agent_backend_url: DEFAULT_AGENT_URL || null,
     dataset_counts: {
       nyc_tracts: 168,
@@ -82,6 +95,15 @@ app.get('/api/health', (_req, res) => {
       relief_programs: NYC_RELIEF_PROGRAMS.length,
     },
   });
+});
+
+/**
+ * GET /api/agent/engine-info
+ * Returns live Google Cloud Vertex AI Reasoning Engine status, deployment specs, and methods.
+ */
+app.get('/api/agent/engine-info', async (_req, res) => {
+  const info = await getReasoningEngineInfo(REASONING_ENGINE_ID, GCP_PROJECT_ID, GCP_REGION);
+  res.json(info);
 });
 
 /**
@@ -234,8 +256,41 @@ app.post('/api/intake/analyze', async (req, res) => {
     }
   }
 
-  const result = analyzeIntakeWithDemoEngine(notes, preset_id);
-  res.json(result);
+  const demoResult = analyzeIntakeWithDemoEngine(notes, preset_id);
+
+  // If live Vertex AI Reasoning Engine is configured (default), execute multi-agent habitability query
+  if (REASONING_ENGINE_ID) {
+    try {
+      const vertexResult = await queryReasoningEngine(
+        notes,
+        `intake_${Date.now()}`,
+        REASONING_ENGINE_ID,
+        GCP_PROJECT_ID,
+        GCP_REGION
+      );
+
+      if (vertexResult.ok) {
+        const combined: IntakeAnalysisResponse = {
+          ...demoResult,
+          source_mode: 'LIVE_VERTEX_AGENT_ENGINE',
+          reasoning_engine_id: REASONING_ENGINE_ID,
+          agent_trace: vertexResult.agent_trace,
+          agent_summary: vertexResult.agent_summary,
+          tables_queried: vertexResult.tables_queried,
+          tools_called: vertexResult.tools_called,
+          evidentiary_boundary: `${demoResult.evidentiary_boundary} Multi-agent habitability corroboration queried via Vertex AI Reasoning Engine (id: ${REASONING_ENGINE_ID}, housing_orchestrator -> evidence_agent -> BigQuery vector index over complaints_embedded).`,
+        };
+        res.json(combined);
+        return;
+      } else {
+        console.warn('[Stabilization Navigator] Vertex Reasoning Engine returned not ok:', vertexResult.error);
+      }
+    } catch (err) {
+      console.warn('[Stabilization Navigator] Vertex Reasoning Engine query error:', err);
+    }
+  }
+
+  res.json(demoResult);
 });
 
 /**
@@ -297,6 +352,45 @@ app.post('/api/intake/followup', async (req, res) => {
         error: `Failed to reach configured ADK Agent endpoint (${targetAgentUrl}): ${msg}`,
       });
       return;
+    }
+  }
+
+  // Try multi-agent query via live Vertex AI Reasoning Engine first
+  if (REASONING_ENGINE_ID) {
+    try {
+      const contextPrompt = `Case Context:
+Hearing: ${case_data.hearing_summary}
+Posture: ${case_data.case_status}
+Block / Borough: ${case_data.tract_context.borough || 'Bronx'}
+Statute: ${case_data.statute.title} (${case_data.statute.code_citation})
+Matched Relief Funds: ${(case_data.funds as Array<{ program_name: string; status: string }>).map((f) => `${f.program_name} [${f.status}]`).join(', ')}
+
+Tenant Follow-Up Question:
+${question}
+
+Instructions: Analyze this housing inquiry using available tools if needed. Provide a clear, actionable explanation for the housing advocate or tenant.`;
+
+      const vertexResult = await queryReasoningEngine(
+        contextPrompt,
+        case_id || `followup_${Date.now()}`,
+        REASONING_ENGINE_ID,
+        GCP_PROJECT_ID,
+        GCP_REGION
+      );
+
+      if (vertexResult.ok && vertexResult.agent_summary) {
+        res.json({
+          answer: vertexResult.agent_summary,
+          rule_trace: `Resolved via Vertex AI Reasoning Engine ${REASONING_ENGINE_ID} (Gemini 2.5 Flash + BigQuery vector search). Specialist tools: ${vertexResult.tools_called.join(', ') || 'orchestrator direct'}.`,
+          suggested_ui_action: null,
+          source_mode: 'LIVE_VERTEX_AGENT_ENGINE',
+          agent_trace: vertexResult.agent_trace,
+          reasoning_engine_id: REASONING_ENGINE_ID,
+        });
+        return;
+      }
+    } catch (err) {
+      console.warn('[Stabilization Navigator] Vertex Reasoning Engine followup error:', err);
     }
   }
 

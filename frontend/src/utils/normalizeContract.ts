@@ -635,6 +635,15 @@ export function normalizeAnalysisResponse(rawInput: any): IntakeAnalysisResponse
     hearing_countdown: raw.hearing_countdown || derivedCountdown,
     hearing_urgent: raw.hearing_urgent ?? case_status === 'CORROBORATED',
     source_mode:
-      raw.source_mode === 'LIVE_ADK_AGENT' ? 'LIVE_ADK_AGENT' : 'DEMO_WEB_SERVICE',
+      raw.source_mode === 'LIVE_VERTEX_AGENT_ENGINE'
+        ? 'LIVE_VERTEX_AGENT_ENGINE'
+        : raw.source_mode === 'LIVE_ADK_AGENT'
+        ? 'LIVE_ADK_AGENT'
+        : 'DEMO_WEB_SERVICE',
+    reasoning_engine_id: raw.reasoning_engine_id,
+    agent_trace: raw.agent_trace,
+    agent_summary: raw.agent_summary,
+    tables_queried: raw.tables_queried,
+    tools_called: raw.tools_called,
   };
 }

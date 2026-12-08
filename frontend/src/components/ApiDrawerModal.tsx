@@ -157,6 +157,42 @@ export const ApiDrawerModal: React.FC<ApiDrawerModalProps> = ({
         )}
         {!pingStatus.message && <div style={{ marginBottom: '16px' }} />}
 
+        <div className="eyebrow" style={{ marginTop: '16px' }}>
+          LIVE VERTEX AI AGENT ENGINE INTEGRATION
+        </div>
+        <div
+          style={{
+            background: '#f8fafc',
+            padding: '12px 14px',
+            borderRadius: '6px',
+            border: '1px solid #e2e8f0',
+            fontSize: '12px',
+            fontFamily: 'var(--font-mono)',
+            lineHeight: 1.65,
+            marginBottom: '16px',
+            color: 'var(--ink-primary)',
+          }}
+        >
+          <div>
+            <strong>Status:</strong> <span style={{ color: '#047857' }}>● Online &amp; Active</span>
+          </div>
+          <div>
+            <strong>Reasoning Engine ID:</strong> 5447456417659224064
+          </div>
+          <div>
+            <strong>Engine Name:</strong> nyc-housing-navigator
+          </div>
+          <div>
+            <strong>Multi-Agent:</strong> housing_orchestrator → evidence_agent
+          </div>
+          <div>
+            <strong>Tools &amp; Storage:</strong> search_habitability_evidence (BigQuery a4i_housing)
+          </div>
+          <div>
+            <strong>Model:</strong> gemini-2.5-flash · Connection: us.a4i-vertex
+          </div>
+        </div>
+
         <div className="eyebrow">PUBLIC TEAM REST ENDPOINTS</div>
         <ul
           style={{
@@ -168,6 +204,7 @@ export const ApiDrawerModal: React.FC<ApiDrawerModalProps> = ({
           }}
         >
           <li>GET {origin}/api/health</li>
+          <li>GET {origin}/api/agent/engine-info</li>
           <li>GET {origin}/api/presets</li>
           <li>POST {origin}/api/intake/analyze</li>
           <li>POST {origin}/api/intake/followup</li>

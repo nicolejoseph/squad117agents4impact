@@ -1,3 +1,18 @@
+export type SourceMode = 'DEMO_WEB_SERVICE' | 'LIVE_ADK_AGENT' | 'LIVE_VERTEX_AGENT_ENGINE';
+
+export interface AgentTraceStep {
+  step: number;
+  author: string;
+  type: 'transfer' | 'tool_call' | 'tool_response' | 'agent_synthesis';
+  agent_name?: string;
+  tool_name?: string;
+  tool_args?: Record<string, any>;
+  tool_response?: Record<string, any>;
+  text?: string;
+  model_version?: string;
+  timestamp?: number;
+}
+
 export type CaseStatus = 'CORROBORATED' | 'SILENT_BLOCK_FALLBACK';
 
 export type FundStatus = 'PRIMARY' | 'FALLBACK' | 'INELIGIBLE_PENDING_311';
@@ -103,7 +118,12 @@ export interface IntakeAnalysisResponse {
   pii_redacted_items?: string[];
   normalized_notes?: string;
   tenant_printout_es?: TenantPrintout;
-  source_mode?: 'DEMO_WEB_SERVICE' | 'LIVE_ADK_AGENT';
+  source_mode?: SourceMode;
+  reasoning_engine_id?: string;
+  agent_trace?: AgentTraceStep[];
+  agent_summary?: string;
+  tables_queried?: string[];
+  tools_called?: string[];
 }
 
 export interface IntakePreset {
@@ -133,7 +153,9 @@ export interface FollowUpResponse {
   answer: string;
   rule_trace?: string;
   suggested_ui_action?: 'SWITCH_TO_PRINTOUT_ES' | 'EXPAND_SET_ASIDE' | null;
-  source_mode: 'DEMO_WEB_SERVICE' | 'LIVE_ADK_AGENT';
+  source_mode: SourceMode;
+  agent_trace?: AgentTraceStep[];
+  reasoning_engine_id?: string;
 }
 
 export interface EquityAuditRow {
