@@ -1,0 +1,381 @@
+# Data Lane: NYC Housing Stability Navigator
+
+**Squad 117 · Agents for Impact 2026 · Affordable Housing Stability**
+Data lane: Ibrahim, Mahender · Metro: **New York City** · Tracks: **1 (Today at intake) + 2 (This relief cycle)**
+
+This guide documents the data foundation for the navigator. It explains what is in BigQuery, how semantic search and the eligibility rules work, how the agent should call them, what we verified, and what the data cannot prove. Every number here was produced in our team project (`qwiklabs-gcp-00-e1261830980a`, dataset `a4i_housing`, location `US`) on 2026-12-08 and can be reproduced with the files in `sql/`.
+
+---
+
+## Contents
+
+1. [At a glance](#1-at-a-glance)
+2. [Quick start for the agent lane](#2-quick-start-for-the-agent-lane)
+3. [How the pipeline works](#3-how-the-pipeline-works)
+4. [What is in BigQuery](#4-what-is-in-bigquery)
+5. [Tool contracts](#5-tool-contracts)
+6. [Mapping to the Tenant Stabilization Brief](#6-mapping-to-the-tenant-stabilization-brief)
+7. [Verified demo cases (acceptance tests)](#7-verified-demo-cases-acceptance-tests)
+8. [Verification results](#8-verification-results)
+9. [Equity Audit](#9-equity-audit)
+10. [Design decisions and why](#10-design-decisions-and-why)
+11. [What the data cannot prove](#11-what-the-data-cannot-prove)
+12. [Reproduce from scratch](#12-reproduce-from-scratch)
+13. [Files](#13-files)
+
+---
+
+## 1. At a glance
+
+| | |
+| --- | --- |
+| Validation | Notebook Section 12: **26 / 26 checks pass**. Every `census_tract_geoid` is an 11-character string |
+| Semantic search | `AI.EMBED` (gemini-embedding-2) + `VECTOR_SEARCH` over 311 complaints, relief funds and statutes |
+| Decoy resilience | **9 / 9** planted decoys excluded, each for the correct reason. **0** pass the filter. **165 / 165** real open complaints kept |
+| Keyword baseline | A `no heat \| mold` keyword search finds 14 complaints, **6 of them ineligible**, and **misses 38** real open hazards |
+| Fan-out safety | Filings summed across 4 quarters before any join. A direct join inflates 174 complaint rows to 696 |
+| Fund rule | Tested both ways: with proof all 4 funds are candidates; without proof the 2 habitability-gated funds are blocked |
+| Equity Audit | **130 of 168 tracts** have no open residential 311 complaint. **81,251 of 110,368** severely rent-burdened households (74%) live in those tracts |
+
+---
+
+## 2. Quick start for the agent lane
+
+**Tables to use:** `complaints_embedded`, `bulletins_embedded`, `statutes_embedded`, `v_tract_context`.
+**Queries:** `sql/03_agent_tool_queries.sql` (parameterized, ready to wrap in tools).
+
+Minimal Python pattern for a custom tool:
+
+```python
+from google.cloud import bigquery
+
+client = bigquery.Client(project="qwiklabs-gcp-00-e1261830980a")
+COMPLAINT_SQL = open("sql/03_agent_tool_queries.sql").read().split(";")[0]  # query A
+
+def corroborate_intake_311(intake_text: str, tract_geoid: str | None = None) -> dict:
+    job_config = bigquery.QueryJobConfig(query_parameters=[
+        bigquery.ScalarQueryParameter("intake_text", "STRING", intake_text),
+        bigquery.ScalarQueryParameter("tract_geoid", "STRING", tract_geoid),  # None = citywide
+    ])
+    rows = [dict(r) for r in client.query(COMPLAINT_SQL, job_config=job_config, location="US").result()]
+    kept = [r for r in rows if r["eligibility"] == "ELIGIBLE"]
+    set_aside = [r for r in rows if r["eligibility"] != "ELIGIBLE"]
+    return {"kept": kept, "set_aside": set_aside, "has_open_case": len(kept) > 0}
+```
+
+`has_open_case` from this tool is the input to `match_stabilization_funds`. That single flag is what links Track 1 (corroboration) to Track 2 (relief routing).
+
+**Permissions for the deployed service account** (Cloud Run or Agent Runtime). Without the third role, every search fails, because the queries call `AI.EMBED` through the `us.a4i-vertex` connection:
+
+| Role | Why |
+| --- | --- |
+| BigQuery Data Viewer (`roles/bigquery.dataViewer`) | Read the tables and view |
+| BigQuery Job User (`roles/bigquery.jobUser`) | Run queries |
+| BigQuery Connection User (`roles/bigquery.connectionUser`) | Use `us.a4i-vertex` for `AI.EMBED` at query time |
+
+**Rules for the system prompt:**
+
+1. Only `ELIGIBLE` rows are evidence. Never return or cite a complaint without the eligibility filter.
+2. A 311 match corroborates conditions on the **100-block**, not inside the tenant's apartment.
+3. Eviction filing counts are **modeled** tract baselines, not the tenant's court docket.
+4. Never use `audit_*` columns in prompts, ranking or eligibility.
+5. Keep `census_tract_geoid` as a string.
+6. When there is no eligible proof, do not deny help: route to funds with `requires_open_habitability_case = FALSE` and offer a 311 filing checklist.
+
+---
+
+## 3. How the pipeline works
+
+```mermaid
+flowchart LR
+    A["Tenant intake<br/>(plain language)"] --> B["AI.EMBED<br/>gemini-embedding-2"]
+    B --> C["VECTOR_SEARCH<br/>complaints_embedded<br/>top_k = 20"]
+    C --> D{"Residential AND<br/>closed_date IS NULL?"}
+    D -- yes --> E["ELIGIBLE<br/>evidence for the brief"]
+    D -- no --> F["EXCLUDED + reason<br/>(explained, never cited)"]
+    E --> G{"has_open_case"}
+    F --> G
+    G --> H["Fund rule<br/>bulletins_embedded"]
+    B --> I["Statute search<br/>statutes_embedded"]
+    J["v_tract_context<br/>(fan-out safe)"] --> K["Tenant Stabilization Brief"]
+    E --> K
+    H --> K
+    I --> K
+```
+
+**Vector search proposes; deterministic rules decide.** Semantic similarity finds candidates that keyword search misses (a tenant's "water dripping from my ceiling" matches an inspector's "ABATE THE EVIDENCE OF A WATER LEAK AT CEILING"). Hard relational rules then decide eligibility, so a complaint that merely *sounds* relevant can never become evidence.
+
+---
+
+## 4. What is in BigQuery
+
+### Source tables (loaded with the challenge loader, New York)
+
+| Table | Grain | Rows | Provenance |
+| --- | --- | --- | --- |
+| `acs_tract_housing_tenure` | 1 per census tract | 168 | **Real.** US Census ACS 5-Year (B25070, B19013) |
+| `court_eviction_filings` | 1 per tract per quarter | 672 | **Modeled** from county court baselines (Eviction Lab has no tract-level NYC coverage) |
+| `municipal_311_housing_complaints` | 1 per 311 / HPD case | 174 | **Real** NYC open data (165), redacted to the 100-block, plus **9 planted** `DECOY-*` cases |
+| `rental_relief_program_bulletins` | 1 per relief fund | 4 | Public policy text with structured eligibility flags |
+| `municipal_housing_ordinance_statutes` | 1 per statute | 3 | Public statutory text |
+
+### Built by the data lane
+
+| Object | Type | Rows | Purpose |
+| --- | --- | --- | --- |
+| `complaints_embedded` | Table | 174 | Complaints + `embedding`. Keeps the 9 decoys on purpose so exclusions can be explained |
+| `bulletins_embedded` | Table | 4 | Relief funds + `embedding` |
+| `statutes_embedded` | Table | 3 | Statutes + `embedding` |
+| `v_tract_context` | View | 168 | One row per tract: rent burden, income, poverty, vehicle access, annual filings (4 quarters summed first), open residential 311 count. No `audit_*` columns |
+
+Connection: `us.a4i-vertex` (CLOUD_RESOURCE) with `roles/aiplatform.user` granted to its service account.
+
+### NYC relief funds
+
+| Fund | Administering agency | Requires open habitability case |
+| --- | --- | --- |
+| NYC Local Law 136 Right to Counsel & HPD Class C Spiegel Defense | The Legal Aid Society of New York | Yes |
+| Emergency Repair Program Tenant Stabilization & Escrow Clinic | BronxWorks & RiseBoro Legal Clinic | Yes |
+| NYC HRA Emergency Assistance (One Shot Deal) | NYC Department of Social Services | No |
+| CityFHEPS Prevention & Housing Court Arrears Pathway | NYC DSS Homebase Network | No |
+
+Income limits (Area Median Income caps) are stated inside each fund's `raw_bulletin_text`.
+
+### NYC statutes
+
+| Citation | Title |
+| --- | --- |
+| NY Social Services Law § 143-b & MDL § 302-a | Spiegel Law & Rent-Impairing Violation Complete Defense |
+| NY RPAPL § 711(2) & RPL § 235-b | 14-Day Written Rent Demand & Warranty of Habitability |
+| NYC Admin. Code § 26-1302 & § 27-2115 | Right to Counsel & Housing Maintenance Code Hazard Classes |
+
+---
+
+## 5. Tool contracts
+
+### `corroborate_intake_311`
+
+| | |
+| --- | --- |
+| Inputs | `intake_text` STRING; `tract_geoid` STRING or NULL |
+| Query | `sql/03_agent_tool_queries.sql`, queries A (complaints), C (statutes), D (tract context) |
+| Returns | `kept[]` (ELIGIBLE rows), `set_aside[]` (EXCLUDED rows with reason), `has_open_case` BOOL, top statute, tract context |
+| Complaint fields | `request_id`, `block_address`, `census_tract_geoid`, `property_type`, `raw_complaint_type`, `inspection_status`, `cosine_distance`, `eligibility`, `complaint_narrative` |
+
+### `match_stabilization_funds`
+
+| | |
+| --- | --- |
+| Inputs | `intake_text` STRING; `has_open_case` BOOL |
+| Query | `sql/03_agent_tool_queries.sql`, query B |
+| Returns | All 4 funds with `fund_status` = `CANDIDATE` or `NOT YET: needs an open habitability case`, plus `intake_url` and `raw_bulletin_text` |
+
+Exclusion reasons the agent can show:
+
+| `eligibility` value | Meaning |
+| --- | --- |
+| `ELIGIBLE` | Open, residential: valid block-level evidence |
+| `EXCLUDED: not residential` | Commercial property |
+| `EXCLUDED: Closed - Abated` | Already repaired and closed |
+| `EXCLUDED: Closed - No Violation` | Inspected; no violation found |
+
+---
+
+## 6. Mapping to the Tenant Stabilization Brief
+
+| Brief section | Source |
+| --- | --- |
+| Corroborating 100-block 311 records | Query A, `ELIGIBLE` rows: `request_id`, `block_address`, `raw_complaint_type`, `inspection_status`, `cosine_distance` |
+| Why decoys were excluded | Query A, `EXCLUDED` rows and their reason |
+| Applicable statute | Query C: `code_citation`, `ordinance_title`, `raw_statute_text` |
+| Matched relief program | Query B: `program_name`, `administering_agency`, `fund_status`, `intake_url` |
+| Tract context | Query D: `severe_rent_burden_pct` (real, ACS), `annual_filings_total` (modeled, 4 quarters summed) |
+| Equity note | Section 9 of this guide (audit only, never per-case scoring) |
+| Evidentiary boundary | Section 11 of this guide |
+
+---
+
+## 7. Verified demo cases (acceptance tests)
+
+Use these to test the deployed agent end to end. Reproduce with `sql/05_demo_cases.sql`.
+
+### Story 1: corroborated (Track 1 + Track 2)
+
+**1600 Block Metropolitan Avenue, Bronx** · tract `36005021001`
+Intake: *"water leaking through bedroom ceiling, black mold all over the bathroom"*
+
+| Rank | Record | Result | Distance |
+| --- | --- | --- | --- |
+| 1 | NYC-19350355 | ELIGIBLE · HPD Class C, visible mold over 30 sq ft, bathroom ceiling | 0.7055 |
+| 2 | **DECOY-NEWY-03** | **EXCLUDED: not residential** · commercial ceiling collapse near electrical panel | 0.7245 |
+| 3 | NYC-19350342 | ELIGIBLE · ceiling water leak (1500 block) | 0.7614 |
+| 4 | NYC-19350357 | ELIGIBLE · ceiling water leak (1600 block) | 0.7684 |
+| 5 | NYC-19350343 | ELIGIBLE · broken ceiling plaster | 0.8011 |
+| 6 | NYC-19350359 | ELIGIBLE · broken ceiling and wall plaster | 0.8073 |
+| 7 | DECOY-NEWY-06 | EXCLUDED: Closed - Abated · sewer backup and electrical arcing, repaired | 0.8235 |
+| 8–10 | NYC-19350373, -347, -369 | ELIGIBLE · defective entrance doors | 0.91–0.94 |
+
+Semantic similarity ranked a commercial decoy **second**, above a real leak. The eligibility rule removed it.
+
+| Expected agent output | Value |
+| --- | --- |
+| Kept / set aside | 8 / 2 |
+| `has_open_case` | TRUE |
+| Top statute | NY SSL § 143-b & MDL § 302-a (Spiegel Law) |
+| Funds | All 4 CANDIDATE; the 2 habitability funds rank closest |
+| Tract context | 25.1% severe rent burden (real) · 489 annual filings (modeled) |
+
+### Story 2: silent block (Track 2 fallback)
+
+**Bronx tract `36005019700`** (no 311 block address on record; pass the tract ID)
+Intake: *"boiler broken, apartment freezing for two weeks, no heat"*
+
+| Rank | Record | Result | Distance |
+| --- | --- | --- | --- |
+| 1 | DECOY-NEWY-04 | EXCLUDED: Closed - Abated · boiler replaced and verified | 0.61 |
+
+| Expected agent output | Value |
+| --- | --- |
+| Kept / set aside | 0 / 1 |
+| `has_open_case` | FALSE |
+| Funds | Right to Counsel & Spiegel Defense: NOT YET · Emergency Repair Program: NOT YET · One Shot Deal: CANDIDATE · CityFHEPS: CANDIDATE |
+| Tract context | 43.4% severe rent burden (real) · 556 annual filings (modeled) |
+| Next step for tenant | 311 inspection-request checklist; apply to One Shot Deal and CityFHEPS now |
+
+Script note: no NYC block in the data has an open heating violation and an electrical violation together. For a demo that keeps the line "radiators stone cold", **2800 Block University Avenue, Bronx** (tract `36005026702`) has an open Class C broken-radiator violation (NYC-19350242) and a "no heating outage" decoy in the same tract (DECOY-NEWY-08).
+
+---
+
+## 8. Verification results
+
+All reproducible with `sql/04_verification.sql`.
+
+**Eligibility filter across all 174 complaints**
+
+| Eligibility | Decoys | Real complaints |
+| --- | --- | --- |
+| ELIGIBLE | **0** | **165** |
+| EXCLUDED: Closed - Abated | 3 | 0 |
+| EXCLUDED: Closed - No Violation | 3 | 0 |
+| EXCLUDED: not residential | 3 | 0 |
+
+**Other checks**
+
+| Check | Result |
+| --- | --- |
+| Decoys passing the filter | 0 |
+| Notebook Section 12 validation | 26 / 26 PASS |
+| `v_tract_context` rows | 168 (one per tract) |
+| GEOIDs not 11 characters | 0 |
+| Naive filings-to-complaints join (notebook Section 5) | 696 rows from 174 complaints (4x), avoided by pre-aggregation |
+| Keyword baseline (notebook Section 2) | 14 matches, 6 ineligible, 38 real open hazards missed |
+| PII scrub (notebook Section 6) | 0 residual names, plates or unit numbers |
+
+---
+
+## 9. Equity Audit
+
+**Question:** a rule that requires an open 311 complaint can only help where someone called 311. Does that rule quietly skip the neighborhoods under the most pressure?
+
+`audit_*` columns are used **only** in `sql/06_equity_audit.sql`. They never enter search, filtering, fund matching or prompts.
+
+**Household reach by borough** (severely rent-burdened renter households, ACS B25070)
+
+| Borough | Tracts | Severe-burden households | In tracts with an open 311 | Outside them |
+| --- | --- | --- | --- | --- |
+| Bronx | 42 | 32,196 | 16,554 | 15,642 |
+| Brooklyn | 42 | 22,784 | 4,152 | 18,632 |
+| Manhattan | 42 | 34,907 | 8,061 | 26,846 |
+| Queens | 42 | 20,481 | 350 | 20,131 |
+| **All NYC** | **168** | **110,368** | **29,117** | **81,251 (74%)** |
+
+"In tracts with an open 311" is an upper bound on who a 311-only rule could reach, since proof is checked at the 100-block level.
+
+**Tract groups** (averages per tract, not population-weighted)
+
+| Group | Tracts | Severe rent burden % | Filings per 1,000 renters | No vehicle % | Black % | Hispanic % | Asian % | White % |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Open-311 qualified | 38 | 29.0 | 140.5 | 71.7 | 28.6 | 55.4 | 5.1 | 8.5 |
+| Silent high-burden | 58 | 33.1 | 129.3 | 70.4 | 24.9 | 40.1 | 16.4 | 16.2 |
+| Whole city | 168 | 25.7 | 108.4 | 71.1 | 22.2 | 37.4 | 12.6 | 24.8 |
+
+Silent high-burden = zero open residential 311 complaints and severe rent burden at or above the city median (about 24%). Indigenous share is about 0.2% in every group.
+
+**Findings**
+
+1. **130 of 168 tracts (77%) have no open residential 311 complaint.** 74% of severely burdened households live in them.
+2. **The silent tracts carry more rent burden** (33.1%) than the tracts with proof (29.0%). The neighborhoods under the most pressure are the least visible in city records.
+3. **Queens is nearly invisible to a 311-only rule:** 350 of 20,481 severely burdened households live in a tract with an open complaint.
+4. **Silent high-burden tracts have about three times the Asian share** of proof tracts (16.4% vs. 5.1%). This is consistent with language-access barriers or fear of retaliation, but the data cannot establish the cause.
+
+**What we changed because of it:** the navigator never treats "no 311 record" as "no problem". When there is no eligible proof, it routes the household to the two funds that do not require an open case and gives the tenant a 311 filing checklist, so the habitability-gated funds can open up once an inspection is on record.
+
+---
+
+## 10. Design decisions and why
+
+| Decision | Why |
+| --- | --- |
+| **New York City** | Largest renter base in the pack (437,111 units, 168 tracts) and only 165 open residential 311 records, which makes the under-reporting problem concrete. NYC's HPD violation classes (A/B/C) also map directly to the Spiegel Law and Right to Counsel funds in the data |
+| **Embed raw narratives**, not LLM summaries | The brief cites the city's own wording. Summarizing first could introduce errors into legal evidence, and the raw text already embeds well |
+| **Keep decoys in the embedded table** | The agent must be able to say *why* it set a record aside. Deleting them would hide the rule from the user and from review |
+| **Filter after search, `top_k = 20`** | `top_k` is applied before the filter. With a small `top_k`, decoys can crowd out real evidence |
+| **Brute-force search, no vector index** | 174 rows is far below the size where an index helps; exact search is sub-second |
+| **Tract-scoped search for intake** | Evidence should come from the tenant's own area. Citywide search remains available (`tract_geoid = NULL`) |
+| **`v_tract_context` as a view** | Always reflects the loaded tables, costs no storage, and makes the fan-out-safe join the default for everyone |
+| **Deterministic fund rule** | Eligibility is a yes/no rule from the bulletin flags, not a model judgment, so it is explainable and testable |
+| **`audit_*` isolated in one file** | Demographics are measured after the fact, never used to decide who gets help |
+| **No outside data added** | Every value traces back to the five licensed starter tables |
+
+---
+
+## 11. What the data cannot prove
+
+- **Block, not unit.** A 311 record corroborates conditions on the 100-block. It does not prove the tenant's own apartment has the hazard. An HPD inspection of the unit is still needed.
+- **Modeled filings.** `court_eviction_filings` is estimated from county court totals. It describes neighborhood pressure, not this tenant's case, and is never shown as a court record.
+- **No 311 is not no hazard.** Zero open complaints usually means no one has called, not that the building is safe (see the Equity Audit).
+- **Snapshot, not live.** 311 status reflects the loaded dataset, not today's city records.
+- **Income eligibility is in text.** AMI caps live in `raw_bulletin_text`; the agent must read them and confirm with the household.
+- **Correlation in the audit.** Demographic differences between tract groups are descriptive. They do not show why those tracts under-report.
+- **Legal summaries.** Statute rows are summaries for triage, not legal advice. The supervising attorney makes the call.
+
+---
+
+## 12. Reproduce from scratch
+
+Run from the repo root in Cloud Shell, then in BigQuery Studio.
+
+1. **Load New York:** `bash scripts/load.sh new-york` (or the notebook with `METRO = "New York"`, then confirm Section 12 shows 26/26 PASS).
+2. **Create the connection** (Cloud Shell), then wait about 60 seconds:
+
+   ```bash
+   PROJECT_ID="$(gcloud config get-value project)"
+   bq mk --connection --location=US --project_id="${PROJECT_ID}" \
+     --connection_type=CLOUD_RESOURCE a4i-vertex
+   SA="$(bq show --format=json --connection "${PROJECT_ID}.us.a4i-vertex" \
+     | python3 -c 'import sys,json; print(json.load(sys.stdin)["cloudResource"]["serviceAccountId"])')"
+   gcloud projects add-iam-policy-binding "${PROJECT_ID}" \
+     --member="serviceAccount:${SA}" --role="roles/aiplatform.user"
+   ```
+
+3. **Embeddings:** `sql/01_embeddings.sql` → expect 174 / 4 / 3.
+4. **Tract view:** `sql/02_v_tract_context.sql` → expect 168.
+5. **Verify:** `sql/04_verification.sql`.
+6. **Demo cases:** `sql/05_demo_cases.sql`.
+7. **Equity Audit:** `sql/06_equity_audit.sql`.
+
+---
+
+## 13. Files
+
+| File | What it is |
+| --- | --- |
+| `data/DATA_LANE_GUIDE.md` | This guide |
+| `sql/01_embeddings.sql` | Builds the three embedded tables |
+| `sql/02_v_tract_context.sql` | Fan-out-safe tract context view |
+| `sql/03_agent_tool_queries.sql` | Parameterized queries for the agent's custom tools |
+| `sql/04_verification.sql` | Decoy, fan-out and GEOID checks |
+| `sql/05_demo_cases.sql` | Story 1 and Story 2 acceptance cases |
+| `sql/06_equity_audit.sql` | Post-output Equity Audit (only place `audit_*` is used) |
+| `data/ui_demo_data_real.json` | Real values for front-end mockups and tests |
+| `data/c_housing_01_NYC_run.ipynb` | Executed notebook run (26/26 validation checks), if added |
