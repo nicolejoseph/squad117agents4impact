@@ -3,7 +3,24 @@
 **Squad 117 · Agents for Impact 2026 · Affordable Housing Stability**
 Data lane: Ibrahim, Mahender · Metro: **New York City** · Tracks: **1 (Today at intake) + 2 (This relief cycle)**
 
-This folder is the data foundation for the navigator. It explains what is in BigQuery, how semantic search and the eligibility rules work, how the agent should call them, what we verified, and what the data cannot prove. Every number here was produced in our team project (`qwiklabs-gcp-00-e1261830980a`, dataset `a4i_housing`, location `US`) on 2026-12-08 and can be reproduced with the files in `sql/`.
+**Vector search proposes. Deterministic rules decide.** A paralegal types what the tenant said; BigQuery finds the city records that mean the same thing, throws out every record that cannot legally count as evidence, and tells the agent which relief funds that evidence unlocks.
+
+### What this data layer delivers
+
+| | Result | Proof |
+| --- | --- | --- |
+| **0 of 9 traps reach a brief** | Semantic search ranked a commercial decoy **#2** for our Story 1 tenant, above a real ceiling leak. The eligibility rule removed it and recorded why. All 9 planted decoys are excluded; all 165 real open complaints are kept | [§7](#7-verified-demo-cases-acceptance-tests), [§8](#8-verification-results) |
+| **Almost 2x the evidence of keyword search** | Keywords: 8 usable records, 6 traps (43% of results). Our pipeline: **15 usable records, 0 traps** | [§8](#8-verification-results) |
+| **74% of the most burdened households have no 311 record** | 81,251 of 110,368 severely rent-burdened NYC households live in tracts with zero open 311 complaints. A 311-only rule would miss them, so the navigator routes them to funds that need no proof and helps them file | [§9](#9-equity-audit) |
+| **Proof unlocks money** | One flag, `has_open_case`, links corroboration (Track 1) to relief routing (Track 2). Tested both ways: with proof, 4 funds; without, the 2 habitability-gated funds are blocked and 2 stay open | [§5](#5-tool-contracts), [§7](#7-verified-demo-cases-acceptance-tests) |
+| **Works in Spanish** | A Spanish intake returned the same top-7 records in the same order as English, with decoys still excluded | [§8](#8-verification-results) |
+| **No silent data errors** | 26/26 validation checks pass. Filings summed per tract before joining (a direct join turns 174 rows into 696). Every tract ID keeps its 11 characters | [§8](#8-verification-results) |
+| **States what it cannot prove** | A 311 match proves the block, not the unit. Eviction counts are modeled. No 311 record does not mean no hazard | [§11](#11-what-the-data-cannot-prove) |
+| **Every number reproduces** | Each figure in this guide regenerates from the numbered files in `sql/`, with expected results written in each file | [§12](#12-reproduce-from-scratch) |
+
+Two verified demo cases are ready to run end to end: **1600 Block Metropolitan Ave, Bronx** (8 open violations corroborated, Spiegel Law defense, all 4 funds) and **Bronx tract 36005019700** (43.4% severe rent burden, zero valid 311 proof, routed to One Shot Deal and CityFHEPS).
+
+All numbers come from our team's BigQuery project (`qwiklabs-gcp-00-e1261830980a`, dataset `a4i_housing`) on December 8, 2026.
 
 ---
 
@@ -21,7 +38,7 @@ This folder is the data foundation for the navigator. It explains what is in Big
 10. [Design decisions and why](#10-design-decisions-and-why)
 11. [What the data cannot prove](#11-what-the-data-cannot-prove)
 12. [Reproduce from scratch](#12-reproduce-from-scratch)
-13. [Files in this folder](#13-files-in-this-folder)
+13. [Files](#13-files)
 
 ---
 
@@ -32,7 +49,8 @@ This folder is the data foundation for the navigator. It explains what is in Big
 | Validation | Notebook Section 12: **26 / 26 checks pass**. Every `census_tract_geoid` is an 11-character string |
 | Semantic search | `AI.EMBED` (gemini-embedding-2) + `VECTOR_SEARCH` over 311 complaints, relief funds and statutes |
 | Decoy resilience | **9 / 9** planted decoys excluded, each for the correct reason. **0** pass the filter. **165 / 165** real open complaints kept |
-| Keyword baseline | A `no heat \| mold` keyword search finds 14 complaints, **6 of them ineligible**, and **misses 38** real open hazards |
+| Keyword baseline | A `no heat \| mold` keyword search finds 14 complaints, **6 of them decoys**, and **misses 38** real open hazards. Vector search + filter returns 15 usable records and 0 decoys |
+| Spanish intake | Same top-7 ranking as English within the tenant's tract; decoys still excluded |
 | Fan-out safety | Filings summed across 4 quarters before any join. A direct join inflates 174 complaint rows to 696 |
 | Fund rule | Tested both ways: with proof all 4 funds are candidates; without proof the 2 habitability-gated funds are blocked |
 | Equity Audit | **130 of 168 tracts** have no open residential 311 complaint. **81,251 of 110,368** severely rent-burdened households (74%) live in those tracts |
@@ -50,7 +68,7 @@ Minimal Python pattern for a custom tool:
 from google.cloud import bigquery
 
 client = bigquery.Client(project="qwiklabs-gcp-00-e1261830980a")
-COMPLAINT_SQL = open("data_lane/sql/03_agent_tool_queries.sql").read().split(";")[0]  # query A
+COMPLAINT_SQL = open("sql/03_agent_tool_queries.sql").read().split(";")[0]  # query A
 
 def corroborate_intake_311(intake_text: str, tract_geoid: str | None = None) -> dict:
     job_config = bigquery.QueryJobConfig(query_parameters=[
@@ -259,6 +277,20 @@ All reproducible with `sql/04_verification.sql`.
 | EXCLUDED: Closed - No Violation | 3 | 0 |
 | EXCLUDED: not residential | 3 | 0 |
 
+**Keyword search vs. search by meaning**
+
+| Method | Returned | Decoys in results | Usable evidence |
+| --- | --- | --- | --- |
+| Keyword search (`no heat` / `mold`, no filter) | 14 | 6 (43%) | 8 |
+| Vector search, raw (top 20) | 20 | 5 (25%) | 15 |
+| **Vector search + eligibility filter** | **15** | **0** | **15** |
+
+Search by meaning finds almost twice as much usable evidence as keywords. On its own it still surfaces decoys, because they sound relevant; the eligibility filter removes all of them. (Keyword row uses the README's `no heat` / `mold` terms; vector rows use the Story 1 script "radiators stone cold for two weeks, ceiling leaking onto the kitchen fuse box".)
+
+**Spanish-language intake**
+
+A Spanish intake for Story 1 ("el agua gotea del techo del cuarto y hay moho negro en todo el baño", tract `36005021001`) ranked the same records in the same order as the English intake for the top 7 results: the Class C mold violation first, and both decoys still excluded. Distances were slightly higher (0.75 vs. 0.71 for the top match). This was tested within the tenant's tract.
+
 **Other checks**
 
 | Check | Result |
@@ -366,16 +398,16 @@ Run from the repo root in Cloud Shell, then in BigQuery Studio.
 
 ---
 
-## 13. Files in this folder
+## 13. Files
 
 | File | What it is |
 | --- | --- |
-| `DATA_LANE_GUIDE.md` | This guide |
+| `data/DATA_LANE_GUIDE.md` | This guide |
 | `sql/01_embeddings.sql` | Builds the three embedded tables |
 | `sql/02_v_tract_context.sql` | Fan-out-safe tract context view |
 | `sql/03_agent_tool_queries.sql` | Parameterized queries for the agent's custom tools |
 | `sql/04_verification.sql` | Decoy, fan-out and GEOID checks |
 | `sql/05_demo_cases.sql` | Story 1 and Story 2 acceptance cases |
 | `sql/06_equity_audit.sql` | Post-output Equity Audit (only place `audit_*` is used) |
-| `ui_demo_data_real.json` | Real values for front-end mockups and tests |
-| `c_housing_01_NYC_run.ipynb` | Executed notebook run (26/26 validation checks), if added |
+| `data/ui_demo_data_real.json` | Real values for front-end mockups and tests |
+| `data/c_housing_01_NYC_run.ipynb` | Executed notebook run (26/26 validation checks), if added |
