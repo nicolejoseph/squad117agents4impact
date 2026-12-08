@@ -1,13 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import type { IntakePreset } from '../types/contract';
 
 interface CaptureViewProps {
   notes: string;
-  selectedPresetId?: string;
-  presets?: IntakePreset[];
   isAnalyzing: boolean;
   errorMsg: string | null;
-  onChangeNotes: (next: string, presetId?: string) => void;
+  onChangeNotes: (next: string) => void;
   onAnalyze: () => void;
   onOpenApiModal: () => void;
   hasCustomAgentUrl: boolean;
@@ -41,8 +38,6 @@ function detectUnitIdentifiers(text: string): string[] {
 
 export const CaptureView: React.FC<CaptureViewProps> = ({
   notes,
-  selectedPresetId,
-  presets,
   isAnalyzing,
   errorMsg,
   onChangeNotes,
@@ -100,7 +95,7 @@ export const CaptureView: React.FC<CaptureViewProps> = ({
 
     if (!SpeechRecognitionCtor) {
       setVoiceToast(
-        'Browser Web Speech API is unavailable in this browser. Use Chrome or type/select a preset below.'
+        'Browser Web Speech API is unavailable in this browser. Please use Chrome or type your notes directly.'
       );
       return;
     }
@@ -128,7 +123,7 @@ export const CaptureView: React.FC<CaptureViewProps> = ({
       if (transcript.trim()) {
         const current = notesRef.current.trim();
         const sep = current ? ' ' : '';
-        onChangeNotes(`${current}${sep}${transcript.trim()}`, undefined);
+        onChangeNotes(`${current}${sep}${transcript.trim()}`);
       }
     };
 
@@ -168,7 +163,7 @@ export const CaptureView: React.FC<CaptureViewProps> = ({
           className="notes-textarea"
           aria-label="Tenant intake notes (100-block level, no names or apartment numbers)"
           value={notes}
-          onChange={(e) => onChangeNotes(e.target.value, undefined)}
+          onChange={(e) => onChangeNotes(e.target.value)}
           onKeyDown={handleKeyDown}
           placeholder="Enter tenant intake notes (e.g. hearing date, Housing Court borough, 100-block address, habitability hazards like no heat, hot water outages, leaks, or mold)..."
         />

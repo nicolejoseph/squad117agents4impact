@@ -105,7 +105,7 @@ export const ApiDrawerModal: React.FC<ApiDrawerModalProps> = ({
         <p style={{ fontSize: '13.5px', color: 'var(--ink-secondary)', marginTop: 0 }}>
           This service connects to the live Vertex AI Agent Engine (Reasoning Engine ID:{' '}
           <code>5447456417659224064</code>) on Google Cloud, implementing the{' '}
-          <strong>Shared JSON Contract (Product Brief §6)</strong> with live habitability vector search over BigQuery.
+          <strong>Right-to-Counsel Evidentiary Intake Contract</strong> with live habitability vector search over BigQuery.
           You can also optionally link an external Python ADK Agent URL below.
         </p>
 
@@ -206,7 +206,6 @@ export const ApiDrawerModal: React.FC<ApiDrawerModalProps> = ({
         >
           <li>GET {origin}/api/health</li>
           <li>GET {origin}/api/agent/engine-info</li>
-          <li>GET {origin}/api/presets</li>
           <li>POST {origin}/api/intake/analyze</li>
           <li>POST {origin}/api/intake/followup</li>
           <li>GET {origin}/api/equity-audit</li>

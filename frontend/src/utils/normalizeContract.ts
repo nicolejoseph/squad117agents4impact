@@ -459,7 +459,7 @@ export function normalizeAnalysisResponse(rawInput: any): IntakeAnalysisResponse
   const hearingSummary =
     typeof raw.hearing_summary === 'string' && raw.hearing_summary.trim()
       ? raw.hearing_summary.trim()
-      : 'Monday at 9:30 AM (within 72h intake window)';
+      : 'Upcoming hearing (within 72h intake window)';
   const hearingParts = hearingSummary.split('(');
   const derivedCountdown = hearingParts[1]
     ? hearingParts[1].replace(')', '').trim()

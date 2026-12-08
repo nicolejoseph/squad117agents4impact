@@ -4,7 +4,7 @@ import { CaptureView } from './components/CaptureView';
 import { CaseBriefView } from './components/CaseBriefView';
 import { EquityAuditView } from './components/EquityAuditView';
 import { TenantPrintoutView } from './components/TenantPrintoutView';
-import type { IntakeAnalysisResponse, IntakePreset } from './types/contract';
+import type { IntakeAnalysisResponse } from './types/contract';
 import { normalizeAnalysisResponse } from './utils/normalizeContract';
 
 type ScreenMode = 'CAPTURE' | 'OUTPUT' | 'EQUITY_AUDIT';
@@ -17,15 +17,8 @@ export const App: React.FC = () => {
   const [activeTab, setActiveTab] = useState<OutputTab>('BRIEF');
   const [printoutLang, setPrintoutLang] = useState<'EN' | 'ES'>('EN');
 
-  const [presets, setPresets] = useState<IntakePreset[]>([]);
   const [notes, setNotes] = useState<string>('');
-  const [selectedPresetId, setSelectedPresetId] = useState<string | undefined>(undefined);
   const hasEditedNotesRef = useRef<boolean>(false);
-  const selectedPresetIdRef = useRef<string | undefined>(undefined);
-
-  useEffect(() => {
-    selectedPresetIdRef.current = selectedPresetId;
-  }, [selectedPresetId]);
 
   const [analysis, setAnalysis] = useState<IntakeAnalysisResponse | null>(null);
   const [isAnalyzing, setIsAnalyzing] = useState<boolean>(false);
@@ -41,18 +34,7 @@ export const App: React.FC = () => {
     }
   });
 
-  useEffect(() => {
-    fetch('/api/presets')
-      .then((r) => r.json())
-      .then((json) => {
-        if (Array.isArray(json.presets) && json.presets.length > 0) {
-          setPresets(json.presets);
-        }
-      })
-      .catch(() => {
-        // fallback
-      });
-  }, []);
+
 
   const handleSaveAgentUrl = (nextUrl: string) => {
     setAgentUrlOverride(nextUrl);
@@ -67,7 +49,7 @@ export const App: React.FC = () => {
     }
   };
 
-  const runAnalysis = async (customNotes: string, presetId?: string) => {
+  const runAnalysis = async (customNotes: string) => {
     hasEditedNotesRef.current = true;
     setIsAnalyzing(true);
     setErrorMsg(null);
@@ -77,7 +59,6 @@ export const App: React.FC = () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           notes: customNotes,
-          preset_id: presetId,
           agent_url_override: agentUrlOverride || undefined,
         }),
       });
@@ -148,7 +129,7 @@ export const App: React.FC = () => {
                     ? 'live'
                     : analysis.source_mode === 'LIVE_ADK_AGENT'
                     ? 'live'
-                    : 'demo'
+                    : 'standard'
                 }`}
                 title={
                   analysis.source_mode === 'LIVE_VERTEX_AGENT_ENGINE'
@@ -193,7 +174,7 @@ export const App: React.FC = () => {
               <span style={{ fontWeight: 500, fontSize: '14px' }}>Equity audit</span>
             </div>
             <div className="top-nav-right">
-              <span className="brand-meta">Isolated · never enters scoring</span>
+              <span className="brand-meta">Independent post-intake audit</span>
             </div>
           </>
         )}
@@ -203,16 +184,13 @@ export const App: React.FC = () => {
       {screen === 'CAPTURE' && (
         <CaptureView
           notes={notes}
-          selectedPresetId={selectedPresetId}
-          presets={presets}
           isAnalyzing={isAnalyzing}
           errorMsg={errorMsg}
-          onChangeNotes={(next, presetId) => {
+          onChangeNotes={(next) => {
             hasEditedNotesRef.current = true;
             setNotes(next);
-            setSelectedPresetId(presetId);
           }}
-          onAnalyze={() => runAnalysis(notes, selectedPresetId)}
+          onAnalyze={() => runAnalysis(notes)}
           onOpenApiModal={() => setIsApiModalOpen(true)}
           hasCustomAgentUrl={Boolean(agentUrlOverride)}
         />
