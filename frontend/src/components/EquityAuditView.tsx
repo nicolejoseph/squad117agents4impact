@@ -165,12 +165,6 @@ export const EquityAuditView: React.FC = () => {
           ))}
         </div>
       </section>
-
-      <div className="boundary-banner audit-isolation-banner">
-        <p className="boundary-text" style={{ margin: 0 }}>
-          {audit.isolation_statement}
-        </p>
-      </div>
     </main>
   );
 };

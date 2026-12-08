@@ -779,6 +779,5 @@ export const EQUITY_AUDIT_DATA: EquityAuditResponse & {
         'Public policy & statutory text · 3 NYC habitability statutes · 4 relief programs (BUL-NY-01..04) with explicit requires_open_habitability_case flags.',
     },
   ],
-  isolation_statement:
-    "The audit never enters the agent's scoring or embeddings. It is here to be looked at, not acted on — a check on whether the rules the intake flow uses would quietly exclude the families the program exists for.",
+  isolation_statement: '',
 };
