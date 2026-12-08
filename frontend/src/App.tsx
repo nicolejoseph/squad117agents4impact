@@ -192,7 +192,9 @@ export const App: React.FC = () => {
 
   const openEquityAudit = () => {
     if (screen !== 'EQUITY_AUDIT') {
-      setPreviousScreen(screen);
+      if (screen === 'CAPTURE' || screen === 'OUTPUT') {
+        setPreviousScreen(screen);
+      }
       setScreen('EQUITY_AUDIT');
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }

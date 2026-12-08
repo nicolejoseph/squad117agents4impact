@@ -419,10 +419,10 @@ export const CaseBriefView: React.FC<CaseBriefViewProps> = ({
             <div className="table-scroll-wrap">
               <table className="records-table records-table-aligned">
                 <colgroup>
-                  <col style={{ width: '132px' }} />
+                  <col style={{ width: '125px' }} />
                   <col />
-                  <col style={{ width: '215px' }} />
-                  <col style={{ width: '56px' }} />
+                  <col style={{ width: '220px' }} />
+                  <col style={{ width: '64px' }} />
                 </colgroup>
                 <thead>
                   <tr>
@@ -441,8 +441,8 @@ export const CaseBriefView: React.FC<CaseBriefViewProps> = ({
                         <span className="record-summary-muted"> · &ldquo;{rec.summary}&rdquo;</span>
                       </td>
                       <td className="record-address-cell">
-                        {rec.block_address}
-                        {rec.age_label ? ` · ${rec.age_label}` : ''}
+                        <div className="record-address-text">{rec.block_address}</div>
+                        {rec.age_label && <div className="record-age-hint">{rec.age_label}</div>}
                       </td>
                       <td className="num mono-id">{rec.similarity.toFixed(2)}</td>
                     </tr>
@@ -462,10 +462,10 @@ export const CaseBriefView: React.FC<CaseBriefViewProps> = ({
                 <div className="table-scroll-wrap">
                   <table className="records-table records-table-aligned records-table-setaside">
                     <colgroup>
-                      <col style={{ width: '132px' }} />
+                      <col style={{ width: '125px' }} />
                       <col />
-                      <col style={{ width: '215px' }} />
-                      <col style={{ width: '56px' }} />
+                      <col style={{ width: '220px' }} />
+                      <col style={{ width: '64px' }} />
                     </colgroup>
                     <tbody>
                       {primarySetAside.map((decoy) => (
@@ -492,10 +492,10 @@ export const CaseBriefView: React.FC<CaseBriefViewProps> = ({
                       <div className="collapsible-inner">
                         <table className="records-table records-table-aligned records-table-setaside">
                           <colgroup>
-                            <col style={{ width: '132px' }} />
+                            <col style={{ width: '125px' }} />
                             <col />
-                            <col style={{ width: '215px' }} />
-                            <col style={{ width: '56px' }} />
+                            <col style={{ width: '220px' }} />
+                            <col style={{ width: '64px' }} />
                           </colgroup>
                           <tbody>
                             {extraSetAside.map((decoy) => (
@@ -571,10 +571,10 @@ export const CaseBriefView: React.FC<CaseBriefViewProps> = ({
             <div className="table-scroll-wrap">
               <table className="records-table records-table-aligned records-table-setaside">
                 <colgroup>
-                  <col style={{ width: '132px' }} />
+                  <col style={{ width: '125px' }} />
                   <col />
-                  <col style={{ width: '215px' }} />
-                  <col style={{ width: '56px' }} />
+                  <col style={{ width: '220px' }} />
+                  <col style={{ width: '64px' }} />
                 </colgroup>
                 <thead>
                   <tr>
