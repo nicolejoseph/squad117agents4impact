@@ -32,9 +32,9 @@ app.use(cors());
 app.use(express.json({ limit: '1mb' }));
 
 // Vertex AI Reasoning Engine Configuration
-const REASONING_ENGINE_ID = process.env.REASONING_ENGINE_ID?.trim() || '5447456417659224064';
-const GCP_PROJECT_ID = process.env.GOOGLE_CLOUD_PROJECT?.trim() || 'qwiklabs-gcp-00-e1261830980a';
-const GCP_REGION = process.env.GOOGLE_CLOUD_REGION?.trim() || 'us-central1';
+const REASONING_ENGINE_ID = (process.env.REASONING_ENGINE_ID || process.env.VERTEX_REASONING_ENGINE_ID)?.trim() || '5447456417659224064';
+const GCP_PROJECT_ID = (process.env.GOOGLE_CLOUD_PROJECT || process.env.GCP_PROJECT)?.trim() || 'qwiklabs-gcp-00-e1261830980a';
+const GCP_REGION = (process.env.GOOGLE_CLOUD_REGION || process.env.GCP_LOCATION || process.env.GCP_REGION)?.trim() || 'us-central1';
 
 // Optional ADK Agent Backend URL — set via env var AGENT_BACKEND_URL when linking an external HTTP ADK Agent
 const DEFAULT_AGENT_URL = process.env.AGENT_BACKEND_URL?.trim() || '';
