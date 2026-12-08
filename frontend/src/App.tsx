@@ -32,6 +32,19 @@ const DEFAULT_PRESETS: IntakePreset[] = [
   },
 ];
 
+function getBrowserSessionId(): string {
+  try {
+    let id = window.localStorage.getItem('rtc_browser_session_id');
+    if (!id) {
+      id = 'sess_' + Math.random().toString(36).slice(2, 8) + '_' + Date.now().toString(36).slice(-4);
+      window.localStorage.setItem('rtc_browser_session_id', id);
+    }
+    return id;
+  } catch {
+    return 'sess_' + Math.random().toString(36).slice(2, 8);
+  }
+}
+
 export const App: React.FC = () => {
   const [screen, setScreen] = useState<ScreenMode>(() => {
     try {
@@ -63,6 +76,7 @@ export const App: React.FC = () => {
   const [shiftCasesCount, setShiftCasesCount] = useState<number>(11);
 
   const [isApiModalOpen, setIsApiModalOpen] = useState<boolean>(false);
+  const [sessionId] = useState<string>(getBrowserSessionId);
   const [staffId, setStaffId] = useState<string>(() => {
     try {
       return window.localStorage.getItem('rtc_staff_id') || 'legal-aid-117';
@@ -89,9 +103,9 @@ export const App: React.FC = () => {
   };
 
   useEffect(() => {
-    // Attempt to restore last active session for this staff member upon refresh
-    if (staffId) {
-      fetch(`/api/staff/session?staff_id=${encodeURIComponent(staffId)}`)
+    // Attempt to restore last active session for this staff member + browser session upon refresh
+    if (staffId && sessionId) {
+      fetch(`/api/staff/session?staff_id=${encodeURIComponent(staffId)}&session_id=${encodeURIComponent(sessionId)}`)
         .then((r) => r.json())
         .then((json) => {
           if (json?.ok && json.session?.active_case) {
@@ -141,7 +155,7 @@ export const App: React.FC = () => {
     fetch('/api/staff/session/reset', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ staff_id: staffId }),
+      body: JSON.stringify({ staff_id: staffId, session_id: sessionId }),
     }).catch(() => {});
     setAnalysis(null);
     setScreen('CAPTURE');
@@ -154,7 +168,7 @@ export const App: React.FC = () => {
     } catch {
       // ignore
     }
-    fetch(`/api/staff/session?staff_id=${encodeURIComponent(newStaffId)}`)
+    fetch(`/api/staff/session?staff_id=${encodeURIComponent(newStaffId)}&session_id=${encodeURIComponent(sessionId)}`)
       .then((r) => r.json())
       .then((json) => {
         if (json?.ok && json.session?.active_case) {
@@ -193,6 +207,7 @@ export const App: React.FC = () => {
           preset_id: presetId,
           agent_url_override: agentUrlOverride || undefined,
           staff_id: staffId,
+          session_id: sessionId,
         }),
       });
       const json = await res.json();
@@ -439,6 +454,7 @@ export const App: React.FC = () => {
               data={analysis}
               agentUrlOverride={agentUrlOverride}
               staffId={staffId}
+              sessionId={sessionId}
               onSwitchToSpanishPrintout={() => {
                 setPrintoutLang('ES');
                 setActiveTab('PRINTOUT');

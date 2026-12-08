@@ -44,6 +44,7 @@ export interface StaffAuditEntry {
   audit_id: string;
   timestamp: string;
   staff_id: string;
+  session_id?: string;
   action: 'ANALYZE' | 'FOLLOWUP' | 'RESET';
   case_id?: string;
   borough?: string;
@@ -55,7 +56,9 @@ export interface StaffAuditEntry {
 }
 
 export interface StaffSessionState {
+  session_key: string;
   staff_id: string;
+  session_id: string;
   last_active: string;
   active_case: IntakeAnalysisResponse | null;
   history: Array<{ question: string; answer: string; timestamp: string }>;
@@ -78,21 +81,25 @@ function logAudit(entry: Omit<StaffAuditEntry, 'audit_id' | 'timestamp'>) {
   }
 }
 
-function getOrCreateStaffSession(rawStaffId?: string): StaffSessionState {
+function getOrCreateStaffSession(rawStaffId?: string, rawSessionId?: string): StaffSessionState {
   const staff_id = (rawStaffId && rawStaffId.trim()) || 'intake-paralegal-default';
-  const existing = STAFF_SESSIONS.get(staff_id);
+  const session_id = (rawSessionId && rawSessionId.trim()) || 'default_session';
+  const session_key = `${staff_id}::${session_id}`;
+  const existing = STAFF_SESSIONS.get(session_key);
   if (existing) {
     existing.last_active = new Date().toISOString();
     return existing;
   }
   const created: StaffSessionState = {
+    session_key,
     staff_id,
+    session_id,
     last_active: new Date().toISOString(),
     active_case: null,
     history: [],
     intake_count: 0,
   };
-  STAFF_SESSIONS.set(staff_id, created);
+  STAFF_SESSIONS.set(session_key, created);
   return created;
 }
 
@@ -268,7 +275,7 @@ app.get('/api/presets', (_req, res) => {
  * Automatically forwards to AGENT_BACKEND_URL (or request agent_url_override) when configured.
  */
 app.post('/api/intake/analyze', async (req, res) => {
-  const { notes, preset_id, agent_url_override, staff_id } = req.body ?? {};
+  const { notes, preset_id, agent_url_override, staff_id, session_id } = req.body ?? {};
   if (!notes || typeof notes !== 'string' || !notes.trim()) {
     res.status(400).json({
       error: 'Missing required field "notes" (string). Do not include tenant names or apartment numbers.',
@@ -276,8 +283,10 @@ app.post('/api/intake/analyze', async (req, res) => {
     return;
   }
 
-  const staffSession = getOrCreateStaffSession(staff_id);
-  const sessionUserKey = `staff_${staffSession.staff_id.toLowerCase().replace(/[^a-z0-9_-]/g, '_')}`;
+  const staffSession = getOrCreateStaffSession(staff_id, session_id);
+  const sessionUserKey = `staff_${staffSession.staff_id}_${staffSession.session_id}`
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]/g, '_');
 
   const targetAgentUrl =
     (typeof agent_url_override === 'string' && agent_url_override.trim()) || DEFAULT_AGENT_URL;
@@ -306,6 +315,7 @@ app.post('/api/intake/analyze', async (req, res) => {
       staffSession.intake_count += 1;
       logAudit({
         staff_id: staffSession.staff_id,
+        session_id: staffSession.session_id,
         action: 'ANALYZE',
         case_id: upstreamJson.case_id,
         borough: upstreamJson.tract_context?.borough,
@@ -356,6 +366,7 @@ app.post('/api/intake/analyze', async (req, res) => {
         staffSession.intake_count += 1;
         logAudit({
           staff_id: staffSession.staff_id,
+          session_id: staffSession.session_id,
           action: 'ANALYZE',
           case_id: combined.case_id,
           borough: combined.tract_context?.borough,
@@ -378,6 +389,7 @@ app.post('/api/intake/analyze', async (req, res) => {
   staffSession.intake_count += 1;
   logAudit({
     staff_id: staffSession.staff_id,
+    session_id: staffSession.session_id,
     action: 'ANALYZE',
     case_id: demoResult.case_id,
     borough: demoResult.tract_context?.borough,
@@ -394,7 +406,7 @@ app.post('/api/intake/analyze', async (req, res) => {
  * Multi-turn contextual follow-up endpoint (Story 3 / ADK session equivalent).
  */
 app.post('/api/intake/followup', async (req, res) => {
-  const { question, case_data, case_id, history, agent_url_override, staff_id } = req.body ?? {};
+  const { question, case_data, case_id, history, agent_url_override, staff_id, session_id } = req.body ?? {};
   if (!question || typeof question !== 'string' || !question.trim()) {
     res.status(400).json({ error: 'Missing required field "question".' });
     return;
@@ -414,8 +426,10 @@ app.post('/api/intake/followup', async (req, res) => {
     return;
   }
 
-  const staffSession = getOrCreateStaffSession(staff_id);
-  const sessionUserKey = `staff_${staffSession.staff_id.toLowerCase().replace(/[^a-z0-9_-]/g, '_')}`;
+  const staffSession = getOrCreateStaffSession(staff_id, session_id);
+  const sessionUserKey = `staff_${staffSession.staff_id}_${staffSession.session_id}`
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]/g, '_');
 
   const targetAgentUrl =
     (typeof agent_url_override === 'string' && agent_url_override.trim()) || DEFAULT_AGENT_URL;
@@ -447,6 +461,7 @@ app.post('/api/intake/followup', async (req, res) => {
       });
       logAudit({
         staff_id: staffSession.staff_id,
+        session_id: staffSession.session_id,
         action: 'FOLLOWUP',
         case_id: case_id || case_data.case_id,
         borough: case_data.tract_context?.borough,
@@ -501,6 +516,7 @@ Instructions: Analyze this housing inquiry using available tools if needed. Prov
         });
         logAudit({
           staff_id: staffSession.staff_id,
+          session_id: staffSession.session_id,
           action: 'FOLLOWUP',
           case_id: case_id || case_data.case_id,
           borough: case_data.tract_context?.borough,
@@ -538,6 +554,7 @@ Instructions: Analyze this housing inquiry using available tools if needed. Prov
   });
   logAudit({
     staff_id: staffSession.staff_id,
+    session_id: staffSession.session_id,
     action: 'FOLLOWUP',
     case_id: case_id || case_data.case_id,
     borough: case_data.tract_context?.borough,
@@ -565,7 +582,8 @@ app.get('/api/equity-audit', (_req, res) => {
  */
 app.get('/api/staff/session', (req, res) => {
   const staff_id = typeof req.query.staff_id === 'string' ? req.query.staff_id.trim() : '';
-  const session = getOrCreateStaffSession(staff_id);
+  const session_id = typeof req.query.session_id === 'string' ? req.query.session_id.trim() : '';
+  const session = getOrCreateStaffSession(staff_id, session_id);
   res.json({
     ok: true,
     session,
@@ -577,12 +595,13 @@ app.get('/api/staff/session', (req, res) => {
  * Resets the active session for a staff member (for new intakes).
  */
 app.post('/api/staff/session/reset', (req, res) => {
-  const { staff_id } = req.body ?? {};
-  const session = getOrCreateStaffSession(staff_id);
+  const { staff_id, session_id } = req.body ?? {};
+  const session = getOrCreateStaffSession(staff_id, session_id);
   session.active_case = null;
   session.history = [];
   logAudit({
     staff_id: session.staff_id,
+    session_id: session.session_id,
     action: 'RESET',
     tools_called: [],
     tables_queried: [],
@@ -597,12 +616,18 @@ app.post('/api/staff/session/reset', (req, res) => {
  */
 app.get('/api/staff/audit-trail', (req, res) => {
   const staff_id = typeof req.query.staff_id === 'string' ? req.query.staff_id.trim() : '';
-  const filtered = staff_id
-    ? AUDIT_TRAIL.filter((e) => e.staff_id.toLowerCase() === staff_id.toLowerCase())
-    : AUDIT_TRAIL;
+  const session_id = typeof req.query.session_id === 'string' ? req.query.session_id.trim() : '';
+  let filtered = AUDIT_TRAIL;
+  if (staff_id) {
+    filtered = filtered.filter((e) => e.staff_id.toLowerCase() === staff_id.toLowerCase());
+  }
+  if (session_id) {
+    filtered = filtered.filter((e) => e.session_id === session_id);
+  }
   res.json({
     total_events: filtered.length,
     staff_id: staff_id || 'ALL_STAFF',
+    session_id: session_id || 'ALL_SESSIONS',
     events: filtered,
   });
 });
