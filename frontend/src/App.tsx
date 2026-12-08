@@ -5,32 +5,11 @@ import { CaseBriefView } from './components/CaseBriefView';
 import { EquityAuditView } from './components/EquityAuditView';
 import { LoginView } from './components/LoginView';
 import { TenantPrintoutView } from './components/TenantPrintoutView';
-import type { IntakeAnalysisResponse, IntakePreset } from './types/contract';
+import type { IntakeAnalysisResponse } from './types/contract';
 import { normalizeAnalysisResponse } from './utils/normalizeContract';
 
 type ScreenMode = 'LOGIN' | 'CAPTURE' | 'OUTPUT' | 'EQUITY_AUDIT';
 type OutputTab = 'BRIEF' | 'PRINTOUT';
-
-const DEFAULT_PRESETS: IntakePreset[] = [
-  {
-    id: 'bronx-corroborated',
-    title: 'Heat / leak + Monday court',
-    subtitle: '1600 Block Metropolitan Ave · corroborated',
-    borough: 'Bronx',
-    expected_status: 'CORROBORATED',
-    notes:
-      'Monday 9:30 AM nonpayment hearing, Bronx Housing Court. Tenant on 1600 Block Metropolitan Ave in the Bronx. Radiators cold since Thursday — super said boiler is being looked at. Water stain on bedroom ceiling from upstairs leak and mold forming near window. Two kids under 10. Spanish-speaking household, interpreter present. No prior HP action.',
-  },
-  {
-    id: 'bronx-silent',
-    title: 'Silent block · severe mold',
-    subtitle: 'Bronx tract 36005019700 · fallback path',
-    borough: 'Bronx',
-    expected_status: 'SILENT_BLOCK_FALLBACK',
-    notes:
-      'Friday 10:00 AM nonpayment hearing, Bronx Housing Court. Tenant in Bronx tract 36005019700. Severe mold across bathroom ceiling and bedroom wall, damp drywall, two months rent arrears. Family of four, household below 50% AMI. No open 311 complaint on the block — prior building complaint was closed earlier this year.',
-  },
-];
 
 function getBrowserSessionId(): string {
   try {
@@ -58,22 +37,13 @@ export const App: React.FC = () => {
   const [activeTab, setActiveTab] = useState<OutputTab>('BRIEF');
   const [printoutLang, setPrintoutLang] = useState<'EN' | 'ES'>('EN');
 
-  const [presets, setPresets] = useState<IntakePreset[]>(DEFAULT_PRESETS);
-  const [notes, setNotes] = useState<string>(DEFAULT_PRESETS[0].notes);
-  const [selectedPresetId, setSelectedPresetId] = useState<string | undefined>(
-    DEFAULT_PRESETS[0].id
-  );
+  const [notes, setNotes] = useState<string>('');
   const hasEditedNotesRef = useRef<boolean>(false);
-  const selectedPresetIdRef = useRef<string | undefined>(DEFAULT_PRESETS[0].id);
-
-  useEffect(() => {
-    selectedPresetIdRef.current = selectedPresetId;
-  }, [selectedPresetId]);
 
   const [analysis, setAnalysis] = useState<IntakeAnalysisResponse | null>(null);
   const [isAnalyzing, setIsAnalyzing] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [shiftCasesCount, setShiftCasesCount] = useState<number>(11);
+  const [shiftCasesCount, setShiftCasesCount] = useState<number>(0);
 
   const [isApiModalOpen, setIsApiModalOpen] = useState<boolean>(false);
   const [sessionId] = useState<string>(getBrowserSessionId);
@@ -118,25 +88,7 @@ export const App: React.FC = () => {
           // ignore session restore errors
         });
     }
-
-    fetch('/api/presets')
-      .then((r) => r.json())
-      .then((json) => {
-        if (Array.isArray(json.presets) && json.presets.length > 0) {
-          setPresets(json.presets);
-          if (
-            selectedPresetIdRef.current === DEFAULT_PRESETS[0].id &&
-            !hasEditedNotesRef.current
-          ) {
-            setNotes(json.presets[0].notes);
-            setSelectedPresetId(json.presets[0].id);
-          }
-        }
-      })
-      .catch(() => {
-        // fallback to DEFAULT_PRESETS
-      });
-  }, [staffId]);
+  }, [staffId, sessionId]);
 
   const handleSaveAgentUrl = (nextUrl: string) => {
     setAgentUrlOverride(nextUrl);
@@ -194,7 +146,7 @@ export const App: React.FC = () => {
     setScreen('LOGIN');
   };
 
-  const runAnalysis = async (customNotes: string, presetId?: string) => {
+  const runAnalysis = async (customNotes: string) => {
     hasEditedNotesRef.current = true;
     setIsAnalyzing(true);
     setErrorMsg(null);
@@ -204,7 +156,6 @@ export const App: React.FC = () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           notes: customNotes,
-          preset_id: presetId,
           agent_url_override: agentUrlOverride || undefined,
           staff_id: staffId,
           session_id: sessionId,
@@ -225,19 +176,6 @@ export const App: React.FC = () => {
       setErrorMsg(err instanceof Error ? err.message : 'Analysis request failed.');
     } finally {
       setIsAnalyzing(false);
-    }
-  };
-
-  const handleJumpOppositeCase = () => {
-    const targetPreset =
-      analysis?.case_status === 'CORROBORATED'
-        ? presets.find((p) => p.expected_status === 'SILENT_BLOCK_FALLBACK') || presets[1]
-        : presets.find((p) => p.expected_status === 'CORROBORATED') || presets[0];
-
-    if (targetPreset) {
-      setNotes(targetPreset.notes);
-      setSelectedPresetId(targetPreset.id);
-      runAnalysis(targetPreset.notes, targetPreset.id);
     }
   };
 
@@ -284,7 +222,7 @@ export const App: React.FC = () => {
                   switch
                 </button>
               </div>
-              <span>Shift · {shiftCasesCount} cases · 4 awaiting attorney</span>
+              <span>Shift · {shiftCasesCount} {shiftCasesCount === 1 ? 'case' : 'cases'} analyzed</span>
               <button type="button" className="equity-link-btn" onClick={openEquityAudit}>
                 Equity audit
               </button>
@@ -326,7 +264,7 @@ export const App: React.FC = () => {
                     ? 'live'
                     : analysis.source_mode === 'LIVE_ADK_AGENT'
                     ? 'live'
-                    : 'demo'
+                    : 'standard'
                 }`}
                 title={
                   analysis.source_mode === 'LIVE_VERTEX_AGENT_ENGINE'
@@ -347,7 +285,7 @@ export const App: React.FC = () => {
                   ? 'Live Vertex Agent Engine'
                   : analysis.source_mode === 'LIVE_ADK_AGENT'
                   ? 'Live ADK Agent'
-                  : 'Demo Engine'}
+                  : 'Standard Engine'}
               </span>
               {activeTab === 'BRIEF' && <span>Analyzed in {analysis.analyzed_seconds}s</span>}
               <button type="button" className="equity-link-btn" onClick={openEquityAudit}>
@@ -371,7 +309,7 @@ export const App: React.FC = () => {
               <span style={{ fontWeight: 500, fontSize: '14px' }}>Equity audit</span>
             </div>
             <div className="top-nav-right">
-              <span className="brand-meta">Isolated · never enters scoring</span>
+              <span className="brand-meta">Independent post-intake audit</span>
             </div>
           </>
         )}
@@ -389,16 +327,13 @@ export const App: React.FC = () => {
       {screen === 'CAPTURE' && (
         <CaptureView
           notes={notes}
-          selectedPresetId={selectedPresetId}
-          presets={presets}
           isAnalyzing={isAnalyzing}
           errorMsg={errorMsg}
-          onChangeNotes={(next, presetId) => {
+          onChangeNotes={(next) => {
             hasEditedNotesRef.current = true;
             setNotes(next);
-            setSelectedPresetId(presetId);
           }}
-          onAnalyze={() => runAnalysis(notes, selectedPresetId)}
+          onAnalyze={() => runAnalysis(notes)}
           onOpenApiModal={() => setIsApiModalOpen(true)}
           hasCustomAgentUrl={Boolean(agentUrlOverride)}
         />
@@ -432,21 +367,6 @@ export const App: React.FC = () => {
                 )}
               </button>
             </div>
-
-            {activeTab === 'BRIEF' && (
-              <button
-                type="button"
-                className="jump-case-btn"
-                disabled={isAnalyzing}
-                onClick={handleJumpOppositeCase}
-              >
-                {isAnalyzing
-                  ? 'Switching case…'
-                  : analysis.case_status === 'CORROBORATED'
-                    ? 'Jump to silent-block case →'
-                    : '← back to corroborated case'}
-              </button>
-            )}
           </div>
 
           {activeTab === 'BRIEF' ? (

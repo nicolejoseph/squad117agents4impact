@@ -1,13 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import type { IntakePreset } from '../types/contract';
 
 interface CaptureViewProps {
   notes: string;
-  selectedPresetId: string | undefined;
-  presets: IntakePreset[];
   isAnalyzing: boolean;
   errorMsg: string | null;
-  onChangeNotes: (next: string, presetId?: string) => void;
+  onChangeNotes: (next: string) => void;
   onAnalyze: () => void;
   onOpenApiModal: () => void;
   hasCustomAgentUrl: boolean;
@@ -15,26 +12,7 @@ interface CaptureViewProps {
 
 type SpeechLang = 'en-US' | 'es-US';
 
-const EXTRA_BOROUGH_SCENARIOS: Array<{ id: string; label: string; notes: string }> = [
-  {
-    id: 'manhattan-custom',
-    label: 'Manhattan',
-    notes:
-      'Tuesday 9:30 AM nonpayment hearing, Manhattan Housing Court. Tenant on 1000 Block St Nicholas Ave in Harlem, Manhattan. Building-wide boiler outage overnight and peeling lead-suspect paint on bedroom ceiling. Two children under 6. No prior HP action.',
-  },
-  {
-    id: 'brooklyn-custom',
-    label: 'Brooklyn',
-    notes:
-      'Thursday 9:30 AM nonpayment hearing, Brooklyn Housing Court. Tenant on 300 Block Gates Ave in Bed-Stuy, Brooklyn. Active plumbing leak behind bathroom wall, recurring black mold, and intermittent hot water outage across upper apartments.',
-  },
-  {
-    id: 'queens-custom',
-    label: 'Queens',
-    notes:
-      'Wednesday 9:30 AM nonpayment hearing, Queens Housing Court. Tenant on 100 Block 53-109 63 St in Woodside, Queens. Chronic bathroom wall moisture, black mold spreading to closet, and no hot water in upper apartments for four days.',
-  },
-];
+
 
 /**
  * Detects apartment/unit PII identifiers (e.g., "Apt 4B", "Apartment 12C", "Unit 3F", "#4A")
@@ -60,8 +38,6 @@ function detectUnitIdentifiers(text: string): string[] {
 
 export const CaptureView: React.FC<CaptureViewProps> = ({
   notes,
-  selectedPresetId,
-  presets,
   isAnalyzing,
   errorMsg,
   onChangeNotes,
@@ -69,7 +45,7 @@ export const CaptureView: React.FC<CaptureViewProps> = ({
   onOpenApiModal,
   hasCustomAgentUrl,
 }) => {
-  const [elapsedSec, setElapsedSec] = useState<number>(34);
+  const [elapsedSec, setElapsedSec] = useState<number>(0);
   const [activeVoiceLang, setActiveVoiceLang] = useState<SpeechLang | null>(null);
   const [voiceToast, setVoiceToast] = useState<string | null>(null);
   const recognitionRef = useRef<any>(null);
@@ -119,7 +95,7 @@ export const CaptureView: React.FC<CaptureViewProps> = ({
 
     if (!SpeechRecognitionCtor) {
       setVoiceToast(
-        'Browser Web Speech API is unavailable in this browser. Use Chrome or type/select a preset below.'
+        'Browser Web Speech API is unavailable in this browser. Please use Chrome or type your notes directly.'
       );
       return;
     }
@@ -147,7 +123,7 @@ export const CaptureView: React.FC<CaptureViewProps> = ({
       if (transcript.trim()) {
         const current = notesRef.current.trim();
         const sep = current ? ' ' : '';
-        onChangeNotes(`${current}${sep}${transcript.trim()}`, undefined);
+        onChangeNotes(`${current}${sep}${transcript.trim()}`);
       }
     };
 
@@ -187,9 +163,9 @@ export const CaptureView: React.FC<CaptureViewProps> = ({
           className="notes-textarea"
           aria-label="Tenant intake notes (100-block level, no names or apartment numbers)"
           value={notes}
-          onChange={(e) => onChangeNotes(e.target.value, undefined)}
+          onChange={(e) => onChangeNotes(e.target.value)}
           onKeyDown={handleKeyDown}
-          placeholder="Example: Monday 9:30 AM nonpayment hearing, Bronx Housing Court. Tenant on 1600 Block Metropolitan Ave in the Bronx. Radiators cold since Thursday..."
+          placeholder="Enter tenant intake notes (e.g. hearing date, Housing Court borough, 100-block address, habitability hazards like no heat, hot water outages, leaks, or mold)..."
         />
         <div className="notes-toolbar">
           <div className="voice-controls">
@@ -244,42 +220,6 @@ export const CaptureView: React.FC<CaptureViewProps> = ({
         <em>Keep notes at the 100-block level.</em> Tenant names and apartment numbers are treated as
         PII and dropped before storage.
       </p>
-
-      <div className="demo-presets-header">
-        <div className="eyebrow" style={{ marginBottom: 0 }}>
-          DEMO PRESETS
-        </div>
-        <div className="extra-scenarios-row" aria-label="Additional borough scenarios">
-          <span>Try custom:</span>
-          {EXTRA_BOROUGH_SCENARIOS.map((item, idx) => (
-            <React.Fragment key={item.id}>
-              {idx > 0 && <span aria-hidden="true">·</span>}
-              <button
-                type="button"
-                className={`preset-extra-link ${selectedPresetId === item.id ? 'active' : ''}`}
-                onClick={() => onChangeNotes(item.notes, item.id)}
-              >
-                {item.label}
-              </button>
-            </React.Fragment>
-          ))}
-        </div>
-      </div>
-
-      <div className="presets-grid">
-        {presets.slice(0, 2).map((preset) => (
-          <button
-            key={preset.id}
-            type="button"
-            className={`preset-cell ${selectedPresetId === preset.id ? 'selected' : ''}`}
-            aria-pressed={selectedPresetId === preset.id}
-            onClick={() => onChangeNotes(preset.notes, preset.id)}
-          >
-            <div className="preset-title">{preset.title}</div>
-            <div className="preset-sub">{preset.subtitle}</div>
-          </button>
-        ))}
-      </div>
 
       <div className="capture-action-row">
         <span className="invariant-tagline">

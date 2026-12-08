@@ -52,7 +52,7 @@ export const EquityAuditView: React.FC = () => {
   if (isLoading) {
     return (
       <main className="column-output" aria-busy="true">
-        <div className="eyebrow">HEADLINE FINDING · NYC 2026</div>
+        <div className="eyebrow">EQUITY IMPACT AUDIT · NYC 2026</div>
         <div className="section-card audit-status-card">
           <div className="audit-loading-row">
             <span className="btn-spinner dark" aria-hidden="true" />
@@ -66,7 +66,7 @@ export const EquityAuditView: React.FC = () => {
   if (errorMsg || !audit) {
     return (
       <main className="column-output">
-        <div className="eyebrow">HEADLINE FINDING · NYC 2026</div>
+        <div className="eyebrow">EQUITY IMPACT AUDIT · NYC 2026</div>
         <section className="section-card audit-error-card" role="alert">
           <div className="group-heading" style={{ marginBottom: '6px' }}>
             <span className="status-dot crimson" aria-hidden="true" />
@@ -90,7 +90,7 @@ export const EquityAuditView: React.FC = () => {
 
   return (
     <main className="column-output">
-      <div className="eyebrow">HEADLINE FINDING · NYC 2026</div>
+      <div className="eyebrow">EQUITY IMPACT AUDIT · NYC 2026</div>
 
       <section className="audit-hero">
         <div className="audit-giant-num">
@@ -108,7 +108,7 @@ export const EquityAuditView: React.FC = () => {
         </div>
       </section>
 
-      <div className="eyebrow">METHODOLOGY · WHAT THE RULES DO</div>
+      <div className="eyebrow">METHODOLOGY · ELIGIBILITY SIMULATION</div>
       <div className="audit-table-card">
         <div className="table-scroll-wrap">
           <table className="audit-table">

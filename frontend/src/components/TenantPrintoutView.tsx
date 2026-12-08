@@ -44,7 +44,7 @@ export const TenantPrintoutView: React.FC<TenantPrintoutViewProps> = ({
         printout.matched_fund_plain,
         `${printout.help_center_name} · ${printout.help_center_phone} (${printout.help_center_address})`,
         '',
-        lang === 'ES' ? 'QUÉ TRAER A LA CORTE:' : 'WHAT TO BRING MONDAY:',
+        lang === 'ES' ? 'QUÉ TRAER A LA CORTE:' : 'WHAT TO BRING TO COURT:',
         checklistLines,
         printout.silent_block_311_script
           ? `\n311:\n${printout.silent_block_311_script}`
@@ -169,7 +169,7 @@ export const TenantPrintoutView: React.FC<TenantPrintoutViewProps> = ({
           {/* Right Column: What to Bring Monday (4 Checkboxes) */}
           <div className="sheet-col">
             <div className="eyebrow">
-              {lang === 'ES' ? 'QUÉ TRAER A LA CORTE' : 'WHAT TO BRING MONDAY'}
+              {lang === 'ES' ? 'QUÉ TRAER A LA CORTE' : 'WHAT TO BRING TO COURT'}
             </div>
             <ul className="checklist-list">
               {checklistDetails.map((item, idx) => (

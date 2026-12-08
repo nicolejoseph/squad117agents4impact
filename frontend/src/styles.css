@@ -359,81 +359,29 @@ textarea:focus-visible {
   font-size: 14px;
 }
 
-.demo-presets-header {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 10px;
-}
-
-.extra-scenarios-row {
+.source-mode-pill {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  font-family: var(--font-mono);
   font-size: 11.5px;
-  color: var(--ink-muted);
-}
-
-.preset-extra-link {
-  background: none;
-  border: none;
-  padding: 0;
-  font-size: 11.5px;
-  color: var(--ink-muted);
-  cursor: pointer;
-  text-decoration: underline;
-  text-decoration-color: transparent;
-  text-underline-offset: 2px;
-  transition: color 0.14s ease, text-decoration-color 0.14s ease;
-}
-
-.preset-extra-link:hover,
-.preset-extra-link.active {
-  color: var(--ink-primary);
-  text-decoration-color: currentColor;
-}
-
-.presets-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
+  padding: 2px 8px;
+  border-radius: var(--radius-sm);
   background: var(--bg-card);
   border: 1px solid var(--border-card);
-  border-radius: var(--radius-card);
-  overflow: hidden;
+  color: var(--ink-secondary);
 }
 
-.preset-cell {
-  background: transparent;
-  border: none;
-  text-align: left;
-  padding: 16px 20px;
-  cursor: pointer;
-  transition: background-color 0.14s ease;
+.source-mode-pill.live {
+  background: var(--emerald-bg);
+  border-color: rgba(23, 107, 71, 0.25);
+  color: var(--emerald);
 }
 
-.preset-cell + .preset-cell {
-  border-left: 1px solid var(--border-card);
-}
-
-.preset-cell:hover {
+.source-mode-pill.standard {
   background: var(--bg-subtle);
-}
-
-.preset-cell.selected {
-  background: #f5f3ec;
-}
-
-.preset-title {
-  font-size: 14.5px;
-  font-weight: 500;
-  color: var(--ink-primary);
-  margin-bottom: 3px;
-}
-
-.preset-sub {
-  font-size: 12.5px;
-  color: var(--ink-muted);
+  border-color: var(--border-card);
+  color: var(--ink-secondary);
 }
 
 .capture-action-row {
@@ -1867,13 +1815,11 @@ textarea:focus-visible {
   .verdict-strip,
   .two-col-split,
   .sheet-two-col,
-  .presets-grid,
   .provenance-grid,
   .audit-hero {
     grid-template-columns: 1fr;
   }
-  .verdict-cell + .verdict-cell,
-  .preset-cell + .preset-cell {
+  .verdict-cell + .verdict-cell {
     border-left: none;
     border-top: 1px solid var(--border-card);
   }

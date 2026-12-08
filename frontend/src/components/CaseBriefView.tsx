@@ -303,12 +303,12 @@ export const CaseBriefView: React.FC<CaseBriefViewProps> = ({
           <div>
             <div className="tract-big-num">{data.tract_context.severe_rent_burden_pct}%</div>
             <div className="tract-stat-label">severe rent burden</div>
-            <span className="provenance-tag real">REAL · ACS 5-YR B25070</span>
+            <span className="provenance-tag real">ACS 5-YR B25070</span>
           </div>
           <div>
             <div className="tract-big-num">{data.tract_context.annual_modeled_filings}</div>
             <div className="tract-stat-label">annual filings</div>
-            <span className="provenance-tag modeled">MODELED · 4-QTR</span>
+            <span className="provenance-tag modeled">4-QTR ESTIMATE</span>
           </div>
         </div>
       </section>
@@ -855,9 +855,9 @@ export const CaseBriefView: React.FC<CaseBriefViewProps> = ({
       <section className="followup-card no-print" aria-label="Case follow-up session">
         <div className="followup-header">
           <div className="eyebrow" style={{ marginBottom: 0 }}>
-            OPTIONAL CASE CHALLENGE · MULTI-TURN SESSION
+            CASE INQUIRIES · MULTI-TURN AGENT SESSION
           </div>
-          <span className="followup-sub-hint">Grounded in deterministic rule trace</span>
+          <span className="followup-sub-hint">Grounded in NYC housing law and evidence trace</span>
         </div>
 
         <div className="followup-chips">
@@ -904,7 +904,7 @@ export const CaseBriefView: React.FC<CaseBriefViewProps> = ({
             {thread.map((msg, i) => (
               <div key={i} className={`followup-msg ${msg.role}`}>
                 <div className="followup-msg-role">
-                  {msg.role === 'user' ? 'Intake challenge' : 'Navigator rule trace'}
+                  {msg.role === 'user' ? 'Inquiry' : 'Navigator agent response'}
                 </div>
                 <div>{msg.content}</div>
                 {msg.rule_trace && (
