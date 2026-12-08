@@ -1,6 +1,6 @@
 -- 03_agent_tool_queries.sql
 -- Parameterized queries for the agent's custom tools. Run each one separately.
--- Parameters use BigQuery named parameters (@name). See data_lane/DATA_LANE_GUIDE.md for a Python example.
+-- Parameters use BigQuery named parameters (@name). See data/DATA_LANE_GUIDE.md for a Python example.
 
 -- ---------------------------------------------------------------------------
 -- A) corroborate_intake_311: complaint search with exclusion reasons

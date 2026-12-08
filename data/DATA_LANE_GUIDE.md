@@ -3,7 +3,7 @@
 **Squad 117 · Agents for Impact 2026 · Affordable Housing Stability**
 Data lane: Ibrahim, Mahender · Metro: **New York City** · Tracks: **1 (Today at intake) + 2 (This relief cycle)**
 
-This folder is the data foundation for the navigator. It explains what is in BigQuery, how semantic search and the eligibility rules work, how the agent should call them, what we verified, and what the data cannot prove. Every number here was produced in our team project (`qwiklabs-gcp-00-e1261830980a`, dataset `a4i_housing`, location `US`) on 2026-12-08 and can be reproduced with the files in `sql/`.
+This guide documents the data foundation for the navigator. It explains what is in BigQuery, how semantic search and the eligibility rules work, how the agent should call them, what we verified, and what the data cannot prove. Every number here was produced in our team project (`qwiklabs-gcp-00-e1261830980a`, dataset `a4i_housing`, location `US`) on 2026-12-08 and can be reproduced with the files in `sql/`.
 
 ---
 
@@ -21,7 +21,7 @@ This folder is the data foundation for the navigator. It explains what is in Big
 10. [Design decisions and why](#10-design-decisions-and-why)
 11. [What the data cannot prove](#11-what-the-data-cannot-prove)
 12. [Reproduce from scratch](#12-reproduce-from-scratch)
-13. [Files in this folder](#13-files-in-this-folder)
+13. [Files](#13-files)
 
 ---
 
@@ -50,7 +50,7 @@ Minimal Python pattern for a custom tool:
 from google.cloud import bigquery
 
 client = bigquery.Client(project="qwiklabs-gcp-00-e1261830980a")
-COMPLAINT_SQL = open("data_lane/sql/03_agent_tool_queries.sql").read().split(";")[0]  # query A
+COMPLAINT_SQL = open("sql/03_agent_tool_queries.sql").read().split(";")[0]  # query A
 
 def corroborate_intake_311(intake_text: str, tract_geoid: str | None = None) -> dict:
     job_config = bigquery.QueryJobConfig(query_parameters=[
@@ -366,16 +366,16 @@ Run from the repo root in Cloud Shell, then in BigQuery Studio.
 
 ---
 
-## 13. Files in this folder
+## 13. Files
 
 | File | What it is |
 | --- | --- |
-| `DATA_LANE_GUIDE.md` | This guide |
+| `data/DATA_LANE_GUIDE.md` | This guide |
 | `sql/01_embeddings.sql` | Builds the three embedded tables |
 | `sql/02_v_tract_context.sql` | Fan-out-safe tract context view |
 | `sql/03_agent_tool_queries.sql` | Parameterized queries for the agent's custom tools |
 | `sql/04_verification.sql` | Decoy, fan-out and GEOID checks |
 | `sql/05_demo_cases.sql` | Story 1 and Story 2 acceptance cases |
 | `sql/06_equity_audit.sql` | Post-output Equity Audit (only place `audit_*` is used) |
-| `ui_demo_data_real.json` | Real values for front-end mockups and tests |
-| `c_housing_01_NYC_run.ipynb` | Executed notebook run (26/26 validation checks), if added |
+| `data/ui_demo_data_real.json` | Real values for front-end mockups and tests |
+| `data/c_housing_01_NYC_run.ipynb` | Executed notebook run (26/26 validation checks), if added |
