@@ -3,6 +3,8 @@
 **Squad 117 · Agents for Impact 2026 · Affordable Housing Stability**
 Data lane: Ibrahim, Mahender · Metro: **New York City**
 
+Three capabilities on one data layer: **intake corroboration** (prove the hazard from city records), **relief routing** (match the funds that proof unlocks, and the ones that need no proof), and **outreach planning** (decide where to door-knock before next quarter's filings land; an extension, with the data layer built and verified and the agent tool still being integrated).
+
 **Vector search proposes. Deterministic rules decide.** A paralegal types what the tenant said; BigQuery finds the city records that mean the same thing, throws out every record that cannot legally count as evidence, and tells the agent which relief funds that evidence unlocks.
 
 ### What this data layer delivers
@@ -12,10 +14,11 @@ Data lane: Ibrahim, Mahender · Metro: **New York City**
 | **0 of 9 traps reach a brief** | Semantic search ranked a commercial decoy **#2** for our Story 1 tenant, above a real ceiling leak. The eligibility rule removed it and recorded why. All 9 planted decoys are excluded; all 165 real open complaints are kept | [§7](#7-verified-demo-cases-acceptance-tests), [§8](#8-verification-results) |
 | **Almost 2x the evidence of keyword search** | Keywords: 8 usable records, 6 traps (43% of results). Our pipeline: **15 usable records, 0 traps** | [§8](#8-verification-results) |
 | **74% of the most burdened households have no 311 record** | 81,251 of 110,368 severely rent-burdened NYC households live in tracts with zero open 311 complaints. A 311-only rule would miss them, so the navigator routes them to funds that need no proof and helps them file | [§9](#9-equity-audit) |
-| **Proof unlocks money** | One flag, `has_open_case`, links corroboration (Track 1) to relief routing (Track 2). Tested both ways: with proof, 4 funds; without, the 2 habitability-gated funds are blocked and 2 stay open | [§5](#5-tool-contracts), [§7](#7-verified-demo-cases-acceptance-tests) |
+| **Proof unlocks money** | One flag, `has_open_case`, links intake corroboration to relief routing. Tested both ways: with proof, 4 funds; without, the 2 habitability-gated funds are blocked and 2 stay open | [§5](#5-tool-contracts), [§7](#7-verified-demo-cases-acceptance-tests) |
 | **Works in Spanish** | A Spanish intake returned the same top-7 records in the same order as English, with decoys still excluded | [§8](#8-verification-results) |
 | **No silent data errors** | 26/26 validation checks pass. Filings summed per tract before joining (a direct join turns 174 rows into 696). Every tract ID keeps its 11 characters | [§8](#8-verification-results) |
 | **States what it cannot prove** | A 311 match proves the block, not the unit. Eviction counts are modeled. No 311 record does not mean no hazard | [§11](#11-what-the-data-cannot-prove) |
+| **Outreach that does not punish silence** *(extension, in progress)* | All 168 tracts ranked for next-quarter door-knocking by rent burden and filing pressure only. 12 of the top 20 have no open 311 complaint, so a 311-driven plan would have missed most of them | [§14](#14-outreach-planning) |
 | **Every number reproduces** | Each figure in this guide regenerates from the numbered files in `sql/`, with expected results written in each file | [§12](#12-reproduce-from-scratch) |
 
 Two verified demo cases are ready to run end to end: **1600 Block Metropolitan Ave, Bronx** (8 open violations corroborated, Spiegel Law defense, all 4 funds) and **Bronx tract 36005019700** (43.4% severe rent burden, zero valid 311 proof, routed to One Shot Deal and CityFHEPS).
@@ -39,6 +42,7 @@ All numbers come from our team's BigQuery project (`qwiklabs-gcp-00-e1261830980a
 11. [What the data cannot prove](#11-what-the-data-cannot-prove)
 12. [Reproduce from scratch](#12-reproduce-from-scratch)
 13. [Files](#13-files)
+14. [Outreach planning (extension)](#14-outreach-planning)
 
 ---
 
@@ -54,13 +58,14 @@ All numbers come from our team's BigQuery project (`qwiklabs-gcp-00-e1261830980a
 | Fan-out safety | Filings summed across 4 quarters before any join. A direct join inflates 174 complaint rows to 696 |
 | Fund rule | Tested both ways: with proof all 4 funds are candidates; without proof the 2 habitability-gated funds are blocked |
 | Equity Audit | **130 of 168 tracts** have no open residential 311 complaint. **81,251 of 110,368** severely rent-burdened households (74%) live in those tracts |
+| Outreach planning *(extension)* | 168 tracts ranked without 311 input; independent recompute from raw tables gives **0 mismatches**; filing totals match the source exactly (**45,471**) |
 
 ---
 
 ## 2. Quick start for the agent lane
 
-**Tables to use:** `complaints_embedded`, `bulletins_embedded`, `statutes_embedded`, `v_tract_context`, `v_fund_rules`.
-**Queries:** `sql/03_agent_tool_queries.sql` and `sql/08_fund_rules.sql` (parameterized, ready to wrap in tools). Every tool query starts with a `-- name:` line, so code loads it by name, not by position.
+**Tables to use:** `complaints_embedded`, `bulletins_embedded`, `statutes_embedded`, `v_tract_context`, `v_fund_rules`, `v_outreach_priority`.
+**Queries:** `sql/03_agent_tool_queries.sql`, `sql/08_fund_rules.sql` and `sql/07_outreach_planning.sql` (parameterized, ready to wrap in tools). Every tool query starts with a `-- name:` line, so code loads it by name, not by position.
 
 Minimal Python pattern for a custom tool:
 
@@ -94,7 +99,7 @@ def corroborate_intake_311(intake_text: str, tract_geoid: str | None = None) -> 
     return {"kept": kept, "set_aside": set_aside, "has_open_case": len(kept) > 0}
 ```
 
-`has_open_case` from this tool is the input to `match_stabilization_funds`. That single flag is what links Track 1 (corroboration) to Track 2 (relief routing).
+`has_open_case` from this tool is the input to `match_stabilization_funds`. That single flag is what links intake corroboration to relief routing.
 
 **Permissions for the deployed service account** (Cloud Run or Agent Runtime). Without the third role, every search fails, because the queries call `AI.EMBED` through the `us.a4i-vertex` connection:
 
@@ -159,6 +164,7 @@ flowchart LR
 | `statutes_embedded` | Table | 3 | Statutes + `embedding` |
 | `v_tract_context` | View | 168 | One row per tract: rent burden, income, poverty, vehicle access, annual filings (4 quarters summed first), open residential 311 count. No `audit_*` columns |
 | `v_fund_rules` | View | 4 | Each fund's income limit, income basis and maximum award parsed from its text into columns. The source table is unchanged |
+| `v_outreach_priority` | View | 168 | Next-quarter outreach ranking: rent burden and filing pressure scored 0 to 1, half-year filing change, and a Known hazards / Silent outreach type. No `audit_*` columns |
 
 Connection: `us.a4i-vertex` (CLOUD_RESOURCE) with `roles/aiplatform.user` granted to its service account.
 
@@ -231,7 +237,7 @@ Exclusion reasons the agent can show:
 
 Use these to test the deployed agent end to end. Reproduce with `sql/05_demo_cases.sql`.
 
-### Story 1: corroborated (Track 1 + Track 2)
+### Story 1: corroborated (intake corroboration + relief routing)
 
 **1600 Block Metropolitan Avenue, Bronx** · tract `36005021001`
 Intake: *"water leaking through bedroom ceiling, black mold all over the bathroom"*
@@ -257,7 +263,7 @@ Semantic similarity ranked a commercial decoy **second**, above a real leak. The
 | Funds | All 4 CANDIDATE; the 2 habitability funds rank closest |
 | Tract context | 25.1% severe rent burden (real) · 489 annual filings (modeled) |
 
-### Story 2: silent block (Track 2 fallback)
+### Story 2: silent block (relief routing fallback)
 
 **Bronx tract `36005019700`** (no 311 block address on record; pass the tract ID)
 Intake: *"boiler broken, apartment freezing for two weeks, no heat"*
@@ -412,7 +418,7 @@ Run from the repo root in Cloud Shell, then in BigQuery Studio.
 6. **Demo cases:** `sql/05_demo_cases.sql`.
 7. **Equity Audit:** `sql/06_equity_audit.sql`.
 8. **Fund rules:** `sql/08_fund_rules.sql` → expect 200% FPL for three funds, none stated for the Emergency Repair Program.
-9. **Optional, Track 3:** `sql/07_track3_outreach.sql` → expect 168.
+9. **Outreach planning (extension):** `sql/07_outreach_planning.sql` → expect 168, then the double test DT1–DT5.
 
 ---
 
@@ -426,8 +432,83 @@ Run from the repo root in Cloud Shell, then in BigQuery Studio.
 | `sql/03_agent_tool_queries.sql` | Parameterized queries for the agent's custom tools |
 | `sql/04_verification.sql` | Decoy, fan-out and GEOID checks |
 | `sql/05_demo_cases.sql` | Story 1 and Story 2 acceptance cases |
-| `sql/06_equity_audit.sql` | Post-output Equity Audit (`audit_*` is used only here and in the Track 3 audit query) |
-| `sql/07_track3_outreach.sql` | Optional Track 3: next-quarter outreach ranking by rent burden and filing pressure, with known-hazard vs. silent outreach types |
+| `sql/06_equity_audit.sql` | Post-output Equity Audit (`audit_*` is used only here and in the outreach equity query) |
+| `sql/07_outreach_planning.sql` | Outreach planning (extension, in progress): next-quarter ranking by rent burden and filing pressure, known-hazard vs. silent outreach types, and a 5-part double test |
 | `sql/08_fund_rules.sql` | Income limits and maximum awards parsed into a view, plus a fully deterministic fund eligibility query |
 | `data/ui_demo_data_real.json` | Real values for front-end mockups and tests |
 | `data/c_housing_01_NYC_run.ipynb` | Executed notebook run (26/26 validation checks), if added |
+
+---
+
+## 14. Outreach planning
+
+> **Status: extension, in progress.** The data layer is built and double-tested in BigQuery (`v_outreach_priority`, results below). The `plan_outreach` agent tool is written but is being integrated by the agent lane and may not appear in the live demo. Intake corroboration and relief routing are the core of the navigator; outreach planning extends the same data to a planning use.
+
+**User:** a city housing-navigation lead planning tenant-protection outreach.
+**Question:** before next quarter's filings land, which neighborhoods should the team door-knock first, and what should they do when they get there?
+**What makes it hard:** combining 4 quarters of modeled filings with real open 311 clusters without 4x join inflation or 311 reporting bias. Filings are pre-aggregated per tract, and 311 is kept out of the ranking.
+
+**How it works** (`sql/07_outreach_planning.sql`, view `v_outreach_priority`). Pure SQL on top of `v_tract_context`, so it inherits the fan-out-safe filing totals. No embeddings.
+
+1. **Score need on one scale.** `PERCENT_RANK()` places every tract between 0 and 1 on severe rent burden (real, ACS) and on eviction filings per 1,000 renter households (modeled).
+2. **Rank.** `priority_score` is the average of the two. 311 counts are **not** used to rank, so neighborhoods that never call 311 are not pushed down the list.
+3. **Choose the playbook.** Only after ranking, the open 311 count decides the type of visit:
+
+| `outreach_type` | Condition | Action |
+| --- | --- | --- |
+| Known hazards | 1 or more open residential 311 complaints | Enroll tenants in habitability-gated funds now; proof is on record |
+| Silent | 0 open residential 311 complaints | Help tenants document hazards and file 311 inspection requests; enroll them in arrears funds that need no open case |
+
+4. **Show direction, without forecasting.** `filings_change_pct` compares modeled filings in the last two quarters (2026-Q1, Q2) with the first two (2025-Q3, Q4), using conditional sums so each tract stays one row. `rising_pressure` flags a rise of 10% or more. Both are context for the team, not part of the score: modeled half-year swings range from about -28% to +35%, too noisy to rank on.
+
+**Top of the list**
+
+| Rank | Tract | Borough | Severe rent burden | Filings per 1,000 renters | Filings change (half-year) | Type |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | 36005006700 | Bronx | 50.2% | 262.2 | +14.1% (rising) | Silent |
+| 2 | 36005021302 | Bronx | 50.3% | 246.8 | -21.2% | Silent |
+| 3 | 36005026702 | Bronx | 48.5% | 259.4 | -13.2% | Known hazards |
+| 4 | 36005033201 | Bronx | 46.4% | 236.3 | +7.1% | Silent |
+| 5 | 36005019700 | Bronx | 43.4% | 231.4 | -20.6% | Silent |
+
+- **The #1 tract is Silent and its filings are rising** (+14.1% half-year over half-year): no 311 record, the highest combined pressure, and getting worse.
+- **12 of the top 20 tracts are Silent.** An outreach plan driven by 311 volume would have skipped most of the highest-pressure neighborhoods.
+- **The three capabilities connect.** Rank 5 is the Story 2 tenant's tract; rank 3 holds the open radiator violation on the 2800 Block of University Avenue.
+- **The top 20 average 41.8% severe rent burden and 202.7 filings per 1,000 renters,** against 25.7% and 108.4 citywide.
+- **6 of the top 20 show rising pressure** (filings up 10% or more), against 40 of 168 citywide.
+- **17 of the top 20 are in the Bronx,** where both pressures are highest. `plan_outreach` takes a borough filter so each borough can be planned on its own list.
+- Filings are modeled, so the ranking describes neighborhood pressure, not individual court cases.
+
+**Agent tool: `plan_outreach`**
+
+| | |
+| --- | --- |
+| Inputs | `county` STRING (`Bronx County`, `Kings County`, `New York County`, `Queens County`, or NULL for all of NYC); `top_n` INT64 |
+| Query | `sql/07_outreach_planning.sql`, `-- name: plan_outreach` |
+| Returns | Ranked tracts with severe rent burden, filings per 1,000 renters, `filings_change_pct`, `rising_pressure`, open 311 count, `priority_score`, `outreach_type` and `outreach_action` |
+
+```python
+QUERIES.update(load_queries("sql/07_outreach_planning.sql"))  # key: plan_outreach
+
+def plan_outreach(county: str | None = None, top_n: int = 10) -> list[dict]:
+    """Rank NYC tracts for next-quarter door-knocking. county=None means all of NYC."""
+    job_config = bigquery.QueryJobConfig(query_parameters=[
+        bigquery.ScalarQueryParameter("county", "STRING", county),
+        bigquery.ScalarQueryParameter("top_n", "INT64", top_n),
+    ])
+    rows = client.query(QUERIES["plan_outreach"], job_config=job_config, location="US").result()
+    return [dict(r) for r in rows]
+```
+
+**Double test** (verified in BigQuery, `sql/07_outreach_planning.sql` DT1–DT5)
+
+| Check | Result |
+| --- | --- |
+| One row per tract | 168 rows, 168 distinct tracts, scores 0.009 to 0.997 |
+| No fan-out | Filings in the view = filings in the raw quarterly table = **45,471**, the NYC total published with the starter data |
+| 311 not used to rank | Recomputing every score from the raw tables with no 311 input: 168 compared, **0 mismatches** |
+| Outreach type follows the rule | 0 errors · 130 Silent · 38 Known hazards (same split as the Equity Audit) |
+| No demographic columns in the view | 0 `audit_*` columns |
+
+**Equity check.** Query T6 compares the top 20 outreach tracts with the whole city on the `audit_*` shares, after ranking. Those columns never enter the score.
+
