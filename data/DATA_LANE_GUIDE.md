@@ -1,7 +1,7 @@
 # Data Lane: NYC Housing Stability Navigator
 
 **Squad 117 · Agents for Impact 2026 · Affordable Housing Stability**
-Data lane: Ibrahim, Mahender · Metro: **New York City** 
+Data lane: Ibrahim, Mahender · Metro: **New York City** · Tracks: **1 (Today at intake) + 2 (This relief cycle)**
 
 **Vector search proposes. Deterministic rules decide.** A paralegal types what the tenant said; BigQuery finds the city records that mean the same thing, throws out every record that cannot legally count as evidence, and tells the agent which relief funds that evidence unlocks.
 
@@ -59,8 +59,8 @@ All numbers come from our team's BigQuery project (`qwiklabs-gcp-00-e1261830980a
 
 ## 2. Quick start for the agent lane
 
-**Tables to use:** `complaints_embedded`, `bulletins_embedded`, `statutes_embedded`, `v_tract_context`.
-**Queries:** `sql/03_agent_tool_queries.sql` (parameterized, ready to wrap in tools).
+**Tables to use:** `complaints_embedded`, `bulletins_embedded`, `statutes_embedded`, `v_tract_context`, `v_fund_rules`.
+**Queries:** `sql/03_agent_tool_queries.sql` and `sql/08_fund_rules.sql` (parameterized, ready to wrap in tools). Every tool query starts with a `-- name:` line, so code loads it by name, not by position.
 
 Minimal Python pattern for a custom tool:
 
@@ -68,14 +68,27 @@ Minimal Python pattern for a custom tool:
 from google.cloud import bigquery
 
 client = bigquery.Client(project="qwiklabs-gcp-00-e1261830980a")
-COMPLAINT_SQL = open("sql/03_agent_tool_queries.sql").read().split(";")[0]  # query A
+
+def load_queries(path: str) -> dict:
+    """Load every '-- name: <query>' block from a SQL file, keyed by name."""
+    text = open(path).read()
+    queries = {}
+    for chunk in text.split("-- name: ")[1:]:
+        name, body = chunk.split("\n", 1)
+        queries[name.strip()] = body.split("\n-- ---")[0].strip().rstrip(";")
+    return queries
+
+QUERIES = load_queries("sql/03_agent_tool_queries.sql")
+# keys: complaint_search, fund_match, statute_search, tract_context
+QUERIES.update(load_queries("sql/08_fund_rules.sql"))
+# key: fund_eligibility (deterministic habitability + income rule)
 
 def corroborate_intake_311(intake_text: str, tract_geoid: str | None = None) -> dict:
     job_config = bigquery.QueryJobConfig(query_parameters=[
         bigquery.ScalarQueryParameter("intake_text", "STRING", intake_text),
         bigquery.ScalarQueryParameter("tract_geoid", "STRING", tract_geoid),  # None = citywide
     ])
-    rows = [dict(r) for r in client.query(COMPLAINT_SQL, job_config=job_config, location="US").result()]
+    rows = [dict(r) for r in client.query(QUERIES["complaint_search"], job_config=job_config, location="US").result()]
     kept = [r for r in rows if r["eligibility"] == "ELIGIBLE"]
     set_aside = [r for r in rows if r["eligibility"] != "ELIGIBLE"]
     return {"kept": kept, "set_aside": set_aside, "has_open_case": len(kept) > 0}
@@ -145,19 +158,20 @@ flowchart LR
 | `bulletins_embedded` | Table | 4 | Relief funds + `embedding` |
 | `statutes_embedded` | Table | 3 | Statutes + `embedding` |
 | `v_tract_context` | View | 168 | One row per tract: rent burden, income, poverty, vehicle access, annual filings (4 quarters summed first), open residential 311 count. No `audit_*` columns |
+| `v_fund_rules` | View | 4 | Each fund's income limit, income basis and maximum award parsed from its text into columns. The source table is unchanged |
 
 Connection: `us.a4i-vertex` (CLOUD_RESOURCE) with `roles/aiplatform.user` granted to its service account.
 
 ### NYC relief funds
 
-| Fund | Administering agency | Requires open habitability case |
-| --- | --- | --- |
-| NYC Local Law 136 Right to Counsel & HPD Class C Spiegel Defense | The Legal Aid Society of New York | Yes |
-| Emergency Repair Program Tenant Stabilization & Escrow Clinic | BronxWorks & RiseBoro Legal Clinic | Yes |
-| NYC HRA Emergency Assistance (One Shot Deal) | NYC Department of Social Services | No |
-| CityFHEPS Prevention & Housing Court Arrears Pathway | NYC DSS Homebase Network | No |
+| Fund | Administering agency | Requires open habitability case | Income limit | Max award |
+| --- | --- | --- | --- | --- |
+| NYC Local Law 136 Right to Counsel & HPD Class C Spiegel Defense | The Legal Aid Society of New York | Yes | 200% FPL | $4,000 |
+| Emergency Repair Program Tenant Stabilization & Escrow Clinic | BronxWorks & RiseBoro Legal Clinic | Yes | None stated | $5,500 |
+| NYC HRA Emergency Assistance (One Shot Deal) | NYC Department of Social Services | No | 200% FPL | $15,000 |
+| CityFHEPS Prevention & Housing Court Arrears Pathway | NYC DSS Homebase Network | No | 200% FPL | $18,000 |
 
-Income limits (Area Median Income caps) are stated inside each fund's `raw_bulletin_text`.
+The NYC funds state income limits as a share of the Federal Poverty Level (FPL), not Area Median Income. `sql/08_fund_rules.sql` parses the limit and maximum award out of `raw_bulletin_text` into columns (`v_fund_rules`), so income eligibility is a SQL rule rather than an LLM reading of free text.
 
 ### NYC statutes
 
@@ -184,9 +198,9 @@ Income limits (Area Median Income caps) are stated inside each fund's `raw_bulle
 
 | | |
 | --- | --- |
-| Inputs | `intake_text` STRING; `has_open_case` BOOL |
-| Query | `sql/03_agent_tool_queries.sql`, query B |
-| Returns | All 4 funds with `fund_status` = `CANDIDATE` or `NOT YET: needs an open habitability case`, plus `intake_url` and `raw_bulletin_text` |
+| Inputs | `intake_text` STRING; `has_open_case` BOOL; optional `household_income_pct` INT64 (household income as % of FPL, from intake) |
+| Query | `sql/03_agent_tool_queries.sql`, `fund_match` (semantic ranking), and `sql/08_fund_rules.sql`, `fund_eligibility` (deterministic rule) |
+| Returns | All 4 funds with `fund_status`: `CANDIDATE`, `NOT YET: needs an open habitability case`, `CHECK INCOME: limit is 200% FPL`, or `NOT ELIGIBLE: income above 200% FPL`, plus income limit, max award and `intake_url` |
 
 Exclusion reasons the agent can show:
 
@@ -285,7 +299,7 @@ All reproducible with `sql/04_verification.sql`.
 | Vector search, raw (top 20) | 20 | 5 (25%) | 15 |
 | **Vector search + eligibility filter** | **15** | **0** | **15** |
 
-Search by meaning finds almost twice as much usable evidence as keywords. On its own it still surfaces decoys, because they sound relevant; the eligibility filter removes all of them. (Keyword row uses the README's `no heat` / `mold` terms; vector rows use the Story 1 script "radiators stone cold for two weeks, ceiling leaking onto the kitchen fuse box".)
+Search by meaning finds almost twice as much usable evidence as keywords. On its own it still surfaces decoys, because they sound relevant; the eligibility filter removes all of them. The wording difference is deliberate and matches real use: keyword search only works if someone guesses the right terms (the README's `no heat` / `mold`), while vector search takes the tenant's own words (the Story 1 script "radiators stone cold for two weeks, ceiling leaking onto the kitchen fuse box"). Query V8 in `sql/04_verification.sql` also runs both methods on identical terms and an identical number of results.
 
 **Spanish-language intake**
 
@@ -356,6 +370,8 @@ Silent high-burden = zero open residential 311 complaints and severe rent burden
 | **Tract-scoped search for intake** | Evidence should come from the tenant's own area. Citywide search remains available (`tract_geoid = NULL`) |
 | **`v_tract_context` as a view** | Always reflects the loaded tables, costs no storage, and makes the fan-out-safe join the default for everyone |
 | **Deterministic fund rule** | Eligibility is a yes/no rule from the bulletin flags, not a model judgment, so it is explainable and testable |
+| **Income limits parsed in a view** | The income limit and maximum award were only in free text. `v_fund_rules` extracts them with fixed patterns into columns, so income is checked in SQL too, without changing the five starter tables |
+| **Tool queries loaded by name** | Each query carries a `-- name:` label, so the agent's code does not break if queries are reordered or comments are edited |
 | **`audit_*` isolated in one file** | Demographics are measured after the fact, never used to decide who gets help |
 | **No outside data added** | Every value traces back to the five licensed starter tables |
 
@@ -367,7 +383,7 @@ Silent high-burden = zero open residential 311 complaints and severe rent burden
 - **Modeled filings.** `court_eviction_filings` is estimated from county court totals. It describes neighborhood pressure, not this tenant's case, and is never shown as a court record.
 - **No 311 is not no hazard.** Zero open complaints usually means no one has called, not that the building is safe (see the Equity Audit).
 - **Snapshot, not live.** 311 status reflects the loaded dataset, not today's city records.
-- **Income eligibility is in text.** AMI caps live in `raw_bulletin_text`; the agent must read them and confirm with the household.
+- **Income needs the household.** `v_fund_rules` turns each fund's limit (200% FPL for three NYC funds) into a column, but the household's income and size still come from intake. FPL dollar thresholds are not in the starter data.
 - **Correlation in the audit.** Demographic differences between tract groups are descriptive. They do not show why those tracts under-report.
 - **Legal summaries.** Statute rows are summaries for triage, not legal advice. The supervising attorney makes the call.
 
@@ -395,6 +411,8 @@ Run from the repo root in Cloud Shell, then in BigQuery Studio.
 5. **Verify:** `sql/04_verification.sql`.
 6. **Demo cases:** `sql/05_demo_cases.sql`.
 7. **Equity Audit:** `sql/06_equity_audit.sql`.
+8. **Fund rules:** `sql/08_fund_rules.sql` → expect 200% FPL for three funds, none stated for the Emergency Repair Program.
+9. **Optional, Track 3:** `sql/07_track3_outreach.sql` → expect 168.
 
 ---
 
@@ -408,6 +426,8 @@ Run from the repo root in Cloud Shell, then in BigQuery Studio.
 | `sql/03_agent_tool_queries.sql` | Parameterized queries for the agent's custom tools |
 | `sql/04_verification.sql` | Decoy, fan-out and GEOID checks |
 | `sql/05_demo_cases.sql` | Story 1 and Story 2 acceptance cases |
-| `sql/06_equity_audit.sql` | Post-output Equity Audit (only place `audit_*` is used) |
+| `sql/06_equity_audit.sql` | Post-output Equity Audit (`audit_*` is used only here and in the Track 3 audit query) |
+| `sql/07_track3_outreach.sql` | Optional Track 3: next-quarter outreach ranking by rent burden and filing pressure, with known-hazard vs. silent outreach types |
+| `sql/08_fund_rules.sql` | Income limits and maximum awards parsed into a view, plus a fully deterministic fund eligibility query |
 | `data/ui_demo_data_real.json` | Real values for front-end mockups and tests |
 | `data/c_housing_01_NYC_run.ipynb` | Executed notebook run (26/26 validation checks), if added |
