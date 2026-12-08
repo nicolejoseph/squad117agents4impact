@@ -1,0 +1,83 @@
+{
+  "_about": "Real values from BigQuery (a4i_housing, New York) for the front-end mockups. Verified by the data lane on 2026-12-08. similarity = 1 - cosine_distance.",
+  "metro": {
+    "name": "New York City",
+    "state_fips": "36",
+    "tracts": 168,
+    "renter_units": 437111,
+    "severe_rent_burden_pct": 25.2,
+    "open_residential_311": 165,
+    "planted_decoys": 9
+  },
+  "story_1_corroborated": {
+    "block": "1600 Block Metropolitan Avenue, Bronx",
+    "tract_geoid": "36005021001",
+    "intake_text": "water leaking through bedroom ceiling, black mold all over the bathroom",
+    "status": "Corroborated",
+    "counts": { "proposed": 10, "kept": 8, "set_aside": 2 },
+    "kept": [
+      { "request_id": "NYC-19350355", "block_address": "1600 Block Metropolitan Avenue", "complaint": "HPD Class C · visible mold > 30 sq ft, bathroom ceiling and wall", "cosine_distance": 0.7055, "similarity": 0.29 },
+      { "request_id": "NYC-19350342", "block_address": "1500 Block Metropolitan Avenue", "complaint": "HPD Class B · water leak at ceiling, bedroom", "cosine_distance": 0.7614, "similarity": 0.24 },
+      { "request_id": "NYC-19350357", "block_address": "1600 Block Metropolitan Avenue", "complaint": "HPD Class B · water leak at ceiling, bedroom", "cosine_distance": 0.7684, "similarity": 0.23 },
+      { "request_id": "NYC-19350343", "block_address": "1500 Block Metropolitan Avenue", "complaint": "HPD Class B · broken plaster at ceiling", "cosine_distance": 0.8011, "similarity": 0.20 },
+      { "request_id": "NYC-19350359", "block_address": "1600 Block Metropolitan Avenue", "complaint": "HPD Class B · broken plaster at ceiling and wall", "cosine_distance": 0.8073, "similarity": 0.19 },
+      { "request_id": "NYC-19350373", "block_address": "1600 Block Metropolitan Avenue", "complaint": "HPD Class B · defective entrance door latch", "cosine_distance": 0.9104, "similarity": 0.09 },
+      { "request_id": "NYC-19350347", "block_address": "1500 Block Metropolitan Avenue", "complaint": "HPD Class C · defective self-closing entrance door", "cosine_distance": 0.9331, "similarity": 0.07 },
+      { "request_id": "NYC-19350369", "block_address": "1600 Block Metropolitan Avenue", "complaint": "HPD Class C · defective self-closing entrance door", "cosine_distance": 0.9393, "similarity": 0.06 }
+    ],
+    "set_aside": [
+      { "request_id": "DECOY-NEWY-03", "rank": 2, "complaint": "Collapsed ceiling tiles, standing water, electrical panel hazard", "reason": "Commercial property", "cosine_distance": 0.7245, "similarity": 0.28 },
+      { "request_id": "DECOY-NEWY-06", "rank": 7, "complaint": "Basement sewer backup and electrical arcing near water heater", "reason": "Closed - Abated (repaired and re-inspected)", "cosine_distance": 0.8235, "similarity": 0.18 }
+    ],
+    "statute": {
+      "code_citation": "NY Social Services Law § 143-b & MDL § 302-a",
+      "ordinance_title": "Spiegel Law & Rent-Impairing Violation Complete Defense",
+      "summary": "Complete defense against nonpayment eviction where uncorrected official hazardous or rent-impairing residential violations persist.",
+      "also_relevant": [
+        "NY RPAPL § 711(2) & RPL § 235-b · 14-Day Written Rent Demand & Warranty of Habitability",
+        "NYC Admin. Code § 26-1302 & § 27-2115 · Right to Counsel & Housing Maintenance Code Hazard Classes"
+      ]
+    },
+    "tract_context": { "severe_rent_burden_pct": 25.1, "severe_label": "REAL · ACS 5-YR B25070", "annual_filings": 489, "filings_label": "MODELED · 4-QTR SUM", "open_residential_311": 8 },
+    "funds": [
+      { "program_name": "Emergency Repair Program Tenant Stabilization & Escrow Clinic", "administering_agency": "BronxWorks & RiseBoro Legal Clinic", "requires_open_habitability_case": true, "status": "CANDIDATE", "intake_url": "https://bronxworks.org" },
+      { "program_name": "NYC Local Law 136 Right to Counsel & HPD Class C Spiegel Defense", "administering_agency": "The Legal Aid Society of New York", "requires_open_habitability_case": true, "status": "CANDIDATE", "intake_url": "https://legalaidnyc.org" },
+      { "program_name": "CityFHEPS Prevention & Housing Court Arrears Pathway", "administering_agency": "NYC DSS Homebase Network", "requires_open_habitability_case": false, "status": "CANDIDATE", "intake_url": "https://nyc.gov/site/hra" },
+      { "program_name": "NYC Human Resources Administration Emergency Assistance (One Shot Deal)", "administering_agency": "NYC Department of Social Services", "requires_open_habitability_case": false, "status": "CANDIDATE", "intake_url": "https://access.nyc.gov" }
+    ]
+  },
+  "story_2_silent_block": {
+    "location": "Bronx tract 36005019700 (no 311 block address on record)",
+    "tract_geoid": "36005019700",
+    "intake_text": "boiler broken, apartment freezing for two weeks, no heat",
+    "status": "Silent block",
+    "counts": { "proposed": 1, "kept": 0, "set_aside": 1 },
+    "kept": [],
+    "set_aside": [
+      { "request_id": "DECOY-NEWY-04", "complaint": "Broken central boiler, freezing rooms, no hot water; boiler replaced", "reason": "Closed - Abated", "cosine_distance": 0.61, "similarity": 0.39 }
+    ],
+    "tract_context": { "severe_rent_burden_pct": 43.4, "severe_label": "REAL · ACS 5-YR B25070", "annual_filings": 556, "filings_label": "MODELED · 4-QTR SUM", "open_residential_311": 0 },
+    "funds": [
+      { "program_name": "Emergency Repair Program Tenant Stabilization & Escrow Clinic", "requires_open_habitability_case": true, "status": "BLOCKED", "reason": "requires_open_habitability_case = TRUE and no open residential 311 is on file" },
+      { "program_name": "NYC Local Law 136 Right to Counsel & HPD Class C Spiegel Defense", "requires_open_habitability_case": true, "status": "BLOCKED", "reason": "requires_open_habitability_case = TRUE and no open residential 311 is on file" },
+      { "program_name": "NYC Human Resources Administration Emergency Assistance (One Shot Deal)", "administering_agency": "NYC Department of Social Services", "requires_open_habitability_case": false, "status": "CANDIDATE", "intake_url": "https://access.nyc.gov" },
+      { "program_name": "CityFHEPS Prevention & Housing Court Arrears Pathway", "administering_agency": "NYC DSS Homebase Network", "requires_open_habitability_case": false, "status": "CANDIDATE", "intake_url": "https://nyc.gov/site/hra" }
+    ]
+  },
+  "equity_audit": {
+    "_method": "Severe burden = renter households paying 50%+ of income on rent (ACS B25070). 'In 311 tracts' = households in tracts with at least 1 open residential 311 complaint. This is an upper bound for a 311-only rule, because proof is checked at the 100-block level.",
+    "headline": { "severe_households_outside_311_tracts": 81251, "severe_households_total": 110368, "pct_outside": 73.6, "tracts_with_zero_open_311": 130 },
+    "by_borough": [
+      { "borough": "Bronx", "tracts": 42, "severe_households": 32196, "in_311_tracts": 16554 },
+      { "borough": "Brooklyn", "tracts": 42, "severe_households": 22784, "in_311_tracts": 4152 },
+      { "borough": "Manhattan", "tracts": 42, "severe_households": 34907, "in_311_tracts": 8061 },
+      { "borough": "Queens", "tracts": 42, "severe_households": 20481, "in_311_tracts": 350 },
+      { "borough": "All NYC", "tracts": 168, "severe_households": 110368, "in_311_tracts": 29117 }
+    ],
+    "tract_groups": [
+      { "group": "Open-311 qualified", "tracts": 38, "severe_burden_pct": 29.0, "filings_per_1k": 140.5 },
+      { "group": "Silent high-burden", "tracts": 58, "severe_burden_pct": 33.1, "filings_per_1k": 129.3 },
+      { "group": "Whole city", "tracts": 168, "severe_burden_pct": 25.7, "filings_per_1k": 108.4 }
+    ]
+  }
+}
