@@ -3,16 +3,36 @@ import { ApiDrawerModal } from './components/ApiDrawerModal';
 import { CaptureView } from './components/CaptureView';
 import { CaseBriefView } from './components/CaseBriefView';
 import { EquityAuditView } from './components/EquityAuditView';
+import { LoginView } from './components/LoginView';
 import { TenantPrintoutView } from './components/TenantPrintoutView';
 import type { IntakeAnalysisResponse } from './types/contract';
 import { normalizeAnalysisResponse } from './utils/normalizeContract';
 
-type ScreenMode = 'CAPTURE' | 'OUTPUT' | 'EQUITY_AUDIT';
+type ScreenMode = 'LOGIN' | 'CAPTURE' | 'OUTPUT' | 'EQUITY_AUDIT';
 type OutputTab = 'BRIEF' | 'PRINTOUT';
 
+function getBrowserSessionId(): string {
+  try {
+    let id = window.localStorage.getItem('rtc_browser_session_id');
+    if (!id) {
+      id = 'sess_' + Math.random().toString(36).slice(2, 8) + '_' + Date.now().toString(36).slice(-4);
+      window.localStorage.setItem('rtc_browser_session_id', id);
+    }
+    return id;
+  } catch {
+    return 'sess_' + Math.random().toString(36).slice(2, 8);
+  }
+}
 
 export const App: React.FC = () => {
-  const [screen, setScreen] = useState<ScreenMode>('CAPTURE');
+  const [screen, setScreen] = useState<ScreenMode>(() => {
+    try {
+      const isSessionActive = window.sessionStorage.getItem('rtc_logged_in');
+      return isSessionActive ? 'CAPTURE' : 'LOGIN';
+    } catch {
+      return 'LOGIN';
+    }
+  });
   const [previousScreen, setPreviousScreen] = useState<'CAPTURE' | 'OUTPUT'>('CAPTURE');
   const [activeTab, setActiveTab] = useState<OutputTab>('BRIEF');
   const [printoutLang, setPrintoutLang] = useState<'EN' | 'ES'>('EN');
@@ -28,6 +48,14 @@ export const App: React.FC = () => {
   const [shiftCasesCount, setShiftCasesCount] = useState<number>(0);
 
   const [isApiModalOpen, setIsApiModalOpen] = useState<boolean>(false);
+  const [sessionId] = useState<string>(getBrowserSessionId);
+  const [staffId, setStaffId] = useState<string>(() => {
+    try {
+      return window.localStorage.getItem('rtc_staff_id') || 'legal-aid-117';
+    } catch {
+      return 'legal-aid-117';
+    }
+  });
   const [agentUrlOverride, setAgentUrlOverride] = useState<string>(() => {
     try {
       return window.localStorage.getItem('rtc_agent_url_override') || '';
@@ -35,6 +63,38 @@ export const App: React.FC = () => {
       return '';
     }
   });
+
+  const handleStaffIdChange = (nextStaffId: string) => {
+    const cleaned = nextStaffId.trim() || 'legal-aid-117';
+    setStaffId(cleaned);
+    try {
+      window.localStorage.setItem('rtc_staff_id', cleaned);
+    } catch {
+      // ignore storage error
+    }
+  };
+
+  useEffect(() => {
+    if (staffId && sessionId) {
+      try {
+        if (!window.sessionStorage.getItem('rtc_logged_in')) {
+          return;
+        }
+      } catch {
+        return;
+      }
+      fetch(`/api/staff/session?staff_id=${encodeURIComponent(staffId)}&session_id=${encodeURIComponent(sessionId)}`)
+        .then((r) => r.json())
+        .then((json) => {
+          if (json?.ok && json.session?.active_case) {
+            const restored = normalizeAnalysisResponse(json.session.active_case);
+            setAnalysis(restored);
+            setScreen('OUTPUT');
+          }
+        })
+        .catch(() => {});
+    }
+  }, [staffId, sessionId]);
 
 
 
@@ -51,6 +111,45 @@ export const App: React.FC = () => {
     }
   };
 
+  const handleNewIntake = () => {
+    fetch('/api/staff/session/reset', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ staff_id: staffId, session_id: sessionId }),
+    }).catch(() => {});
+    setAnalysis(null);
+    setScreen('CAPTURE');
+  };
+
+  const handleLogin = (newStaffId: string) => {
+    handleStaffIdChange(newStaffId);
+    try {
+      window.sessionStorage.setItem('rtc_logged_in', 'true');
+    } catch {}
+    fetch(`/api/staff/session?staff_id=${encodeURIComponent(newStaffId)}&session_id=${encodeURIComponent(sessionId)}`)
+      .then((r) => r.json())
+      .then((json) => {
+        if (json?.ok && json.session?.active_case) {
+          const restored = normalizeAnalysisResponse(json.session.active_case);
+          setAnalysis(restored);
+          setScreen('OUTPUT');
+        } else {
+          setAnalysis(null);
+          setScreen('CAPTURE');
+        }
+      })
+      .catch(() => {
+        setScreen('CAPTURE');
+      });
+  };
+
+  const handleLogout = () => {
+    try {
+      window.sessionStorage.removeItem('rtc_logged_in');
+    } catch {}
+    setScreen('LOGIN');
+  };
+
   const runAnalysis = async (customNotes: string) => {
     hasEditedNotesRef.current = true;
     setIsAnalyzing(true);
@@ -64,6 +163,8 @@ export const App: React.FC = () => {
           tenant_name: tenantName.trim() || undefined,
           tenant_address: tenantAddress.trim() || undefined,
           agent_url_override: agentUrlOverride || undefined,
+          staff_id: staffId,
+          session_id: sessionId,
         }),
       });
       const json = await res.json();
@@ -101,6 +202,18 @@ export const App: React.FC = () => {
     <div className="app-shell">
       {/* Top Navigation Bar matching all 5 screens of UI Design PDF */}
       <header className="top-nav no-print">
+        {screen === 'LOGIN' && (
+          <>
+            <div className="brand-group">
+              <span className="brand-title">Stabilization Navigator</span>
+              <span className="brand-meta">v0.4 · nyc</span>
+            </div>
+            <div className="top-nav-right">
+              <span className="brand-meta">Advocate Portal</span>
+            </div>
+          </>
+        )}
+
         {screen === 'CAPTURE' && (
           <>
             <div className="brand-group">
@@ -108,6 +221,18 @@ export const App: React.FC = () => {
               <span className="brand-meta">v0.4 · nyc</span>
             </div>
             <div className="top-nav-right">
+              <div className="staff-badge" title="Active advocate ID tracked in session & audit trail">
+                <span className="staff-badge-label">Staff</span>
+                <span className="staff-badge-name">{staffId}</span>
+                <button
+                  type="button"
+                  className="staff-switch-btn"
+                  onClick={handleLogout}
+                  title="Switch advocate or change badge ID"
+                >
+                  switch
+                </button>
+              </div>
               <span>Shift · {shiftCasesCount} {shiftCasesCount === 1 ? 'case' : 'cases'} analyzed</span>
               <button type="button" className="equity-link-btn" onClick={openEquityAudit}>
                 Equity audit
@@ -122,7 +247,7 @@ export const App: React.FC = () => {
               <button
                 type="button"
                 className="nav-back-btn"
-                onClick={() => setScreen('CAPTURE')}
+                onClick={handleNewIntake}
               >
                 ← New intake
               </button>
@@ -132,6 +257,18 @@ export const App: React.FC = () => {
               <span className="case-badge-mono">{analysis.case_id}</span>
             </div>
             <div className="top-nav-right">
+              <div className="staff-badge" title="Active advocate ID tracked in session & audit trail">
+                <span className="staff-badge-label">Staff</span>
+                <span className="staff-badge-name">{staffId}</span>
+                <button
+                  type="button"
+                  className="staff-switch-btn"
+                  onClick={handleLogout}
+                  title="Switch advocate or change badge ID"
+                >
+                  switch
+                </button>
+              </div>
               <span
                 className={`source-mode-pill ${
                   analysis.source_mode === 'LIVE_VERTEX_AGENT_ENGINE'
@@ -188,6 +325,14 @@ export const App: React.FC = () => {
           </>
         )}
       </header>
+
+      {/* Screen 0: Advocate Sign-In */}
+      {screen === 'LOGIN' && (
+        <LoginView
+          currentStaffId={staffId}
+          onLogin={handleLogin}
+        />
+      )}
 
       {/* Screen 1: Capture */}
       {screen === 'CAPTURE' && (

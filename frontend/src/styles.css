@@ -2732,3 +2732,65 @@ textarea:focus-visible {
   }
 }
 
+
+/* Staff Session & Audit Badge */
+.staff-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-card);
+  border-radius: var(--radius-sm);
+  padding: 3px 8px;
+  font-size: 12px;
+  color: var(--ink-secondary);
+}
+
+.staff-badge-label {
+  font-family: var(--font-mono);
+  font-weight: 600;
+  color: var(--ink-muted);
+  text-transform: uppercase;
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  user-select: none;
+}
+
+.staff-badge-input {
+  border: none;
+  background: transparent;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--ink-primary);
+  width: 110px;
+  padding: 0;
+}
+
+.staff-badge-input:focus {
+  outline: none;
+  border-bottom: 1.5px solid var(--ink-primary);
+}
+
+.staff-badge-name {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink-primary);
+}
+
+.staff-switch-btn {
+  background: none;
+  border: none;
+  padding: 0 0 1px;
+  border-bottom: 1px dotted var(--ink-muted);
+  font-family: var(--font-sans);
+  font-size: 11px;
+  color: var(--ink-muted);
+  cursor: pointer;
+  margin-left: 2px;
+}
+
+.staff-switch-btn:hover {
+  color: var(--ink-primary);
+  border-bottom-color: var(--ink-primary);
+}
