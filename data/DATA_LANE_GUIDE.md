@@ -1,7 +1,7 @@
 # Data Lane: NYC Housing Stability Navigator
 
 **Squad 117 · Agents for Impact 2026 · Affordable Housing Stability**
-Data lane: Ibrahim, Mahender · Metro: **New York City** · Tracks: **1 (Today at intake) + 2 (This relief cycle)**
+Data lane: Ibrahim, Mahender · Metro: **New York City** 
 
 **Vector search proposes. Deterministic rules decide.** A paralegal types what the tenant said; BigQuery finds the city records that mean the same thing, throws out every record that cannot legally count as evidence, and tells the agent which relief funds that evidence unlocks.
 
