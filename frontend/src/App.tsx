@@ -99,19 +99,6 @@ export const App: React.FC = () => {
     }
   };
 
-  const handleJumpOppositeCase = () => {
-    const targetPreset =
-      analysis?.case_status === 'CORROBORATED'
-        ? presets.find((p) => p.expected_status === 'SILENT_BLOCK_FALLBACK') || presets[1]
-        : presets.find((p) => p.expected_status === 'CORROBORATED') || presets[0];
-
-    if (targetPreset) {
-      setNotes(targetPreset.notes);
-      setSelectedPresetId(targetPreset.id);
-      runAnalysis(targetPreset.notes, targetPreset.id);
-    }
-  };
-
   const openEquityAudit = () => {
     if (screen !== 'EQUITY_AUDIT') {
       setPreviousScreen(screen);
@@ -259,21 +246,6 @@ export const App: React.FC = () => {
                 )}
               </button>
             </div>
-
-            {activeTab === 'BRIEF' && (
-              <button
-                type="button"
-                className="jump-case-btn"
-                disabled={isAnalyzing}
-                onClick={handleJumpOppositeCase}
-              >
-                {isAnalyzing
-                  ? 'Switching case…'
-                  : analysis.case_status === 'CORROBORATED'
-                    ? 'Jump to silent-block case →'
-                    : '← back to corroborated case'}
-              </button>
-            )}
           </div>
 
           {activeTab === 'BRIEF' ? (
