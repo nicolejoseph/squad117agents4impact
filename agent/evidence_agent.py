@@ -13,7 +13,7 @@ from .tools.evidence_tools import (
 )
 from .tools.mcp_tools import get_bigquery_mcp_toolset
 
-MODEL_NAME = os.getenv("ADK_MODEL", "gemini-3.8-flash")
+MODEL_NAME = os.getenv("ADK_MODEL", "gemini-2.5-flash")
 
 evidence_agent = LlmAgent(
     name="evidence_agent",

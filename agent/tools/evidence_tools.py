@@ -10,7 +10,11 @@ from google.cloud import bigquery
 
 from .bq_client import get_table_id, run_query
 
-BQ_CONNECTION_ID = os.getenv("A4I_BQ_CONNECTION", "us.a4i-vertex")
+BQ_CONNECTION_ID = (
+    os.getenv("A4I_BQ_CONNECTION")
+    or os.getenv("A4I_VERTEX_CONNECTION")
+    or "us.a4i-vertex"
+)
 EMBEDDING_ENDPOINT = os.getenv("A4I_EMBEDDING_ENDPOINT", "gemini-embedding-2")
 
 
@@ -122,7 +126,9 @@ def count_open_311_complaints(location: str = "") -> dict[str, Any]:
             COUNTIF(c.property_type != 'Residential') AS excluded_non_residential_count,
             COUNTIF(c.property_type = 'Residential' AND c.closed_date IS NOT NULL)
                 AS excluded_closed_residential_count,
-            COUNTIF(c.request_id LIKE 'DECOY-%') AS excluded_decoy_count
+            COUNTIF(c.request_id LIKE 'DECOY-%') AS excluded_decoy_count,
+            ARRAY_AGG(DISTINCT c.data_provenance IGNORE NULLS) AS complaint_provenance,
+            ARRAY_AGG(DISTINCT a.data_provenance IGNORE NULLS) AS tenure_provenance
         FROM {complaints_tbl} AS c
         LEFT JOIN {tenure_tbl} AS a
             USING (census_tract_geoid)
@@ -181,6 +187,18 @@ def count_open_311_complaints(location: str = "") -> dict[str, Any]:
         },
         "top_open_complaint_types": top_types,
         "sample_open_residential_cases": sample_open_cases,
+        "sources": {
+            "tool_used": "count_open_311_complaints",
+            "method": "BigQuery parameterized SQL",
+            "tables_queried": [
+                get_table_id("municipal_311_housing_complaints"),
+                get_table_id("acs_tract_housing_tenure"),
+            ],
+            "data_provenance": {
+                "municipal_311_housing_complaints": summary.get("complaint_provenance", []),
+                "acs_tract_housing_tenure": summary.get("tenure_provenance", []),
+            },
+        },
         "provenance_note": (
             "Real public 100-block municipal 311 records joined by 11-character "
             "census_tract_geoid. Filtered to property_type = 'Residential' AND "
@@ -218,6 +236,7 @@ def search_habitability_evidence(
     safe_top_k = max(5, min(int(top_k), 40))
 
     embedded_tbl = _table_ref("complaints_embedded")
+    complaints_tbl = _table_ref("municipal_311_housing_complaints")
     tenure_tbl = _table_ref("acs_tract_housing_tenure")
 
     params: list[bigquery.ScalarQueryParameter] = [
@@ -250,7 +269,9 @@ def search_habitability_evidence(
             base.inspection_status,
             base.closed_date,
             ROUND(distance, 4) AS cosine_distance,
-            base.complaint_narrative
+            base.complaint_narrative,
+            m.data_provenance AS complaint_provenance,
+            a.data_provenance AS tenure_provenance
         FROM VECTOR_SEARCH(
             TABLE {embedded_tbl},
             'embedding',
@@ -265,6 +286,8 @@ def search_habitability_evidence(
             top_k => {search_k},
             options => '{{"use_brute_force":true}}'
         )
+        LEFT JOIN {complaints_tbl} AS m
+            ON base.request_id = m.request_id
         LEFT JOIN {tenure_tbl} AS a
             ON base.census_tract_geoid = a.census_tract_geoid
         {loc_filter_sql}
@@ -274,8 +297,14 @@ def search_habitability_evidence(
 
     corroborated: list[dict[str, Any]] = []
     excluded: list[dict[str, Any]] = []
+    complaint_provenances: set[str] = set()
+    tenure_provenances: set[str] = set()
 
     for row in candidates:
+        if row.get("complaint_provenance"):
+            complaint_provenances.add(row["complaint_provenance"])
+        if row.get("tenure_provenance"):
+            tenure_provenances.add(row["tenure_provenance"])
         reason = _exclusion_reason(row)
         if reason is None:
             corroborated.append(row)
@@ -300,6 +329,19 @@ def search_habitability_evidence(
         "corroborated_count": len(corroborated),
         "excluded_near_miss_candidates": excluded[:8],
         "excluded_count": len(excluded),
+        "sources": {
+            "tool_used": "search_habitability_evidence",
+            "method": f"BigQuery AI.EMBED ({EMBEDDING_ENDPOINT}) + VECTOR_SEARCH (brute force)",
+            "tables_queried": [
+                get_table_id("complaints_embedded"),
+                get_table_id("municipal_311_housing_complaints"),
+                get_table_id("acs_tract_housing_tenure"),
+            ],
+            "data_provenance": {
+                "municipal_311_housing_complaints": sorted(complaint_provenances),
+                "acs_tract_housing_tenure": sorted(tenure_provenances),
+            },
+        },
         "provenance_note": (
             "Semantic matches retrieved via BigQuery AI.EMBED + VECTOR_SEARCH over "
             "a4i_housing.complaints_embedded and post-filtered strictly to "
