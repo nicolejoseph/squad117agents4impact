@@ -1,0 +1,343 @@
+import cors from 'cors';
+import express from 'express';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  EQUITY_AUDIT_DATA,
+  INTAKE_PRESETS,
+  MUNICIPAL_311_COMPLAINTS,
+  NYC_BLOCKS_DB,
+  NYC_RELIEF_PROGRAMS,
+  NYC_STATUTES,
+} from './demoData.js';
+import {
+  analyzeIntakeWithDemoEngine,
+  answerFollowUpWithDemoEngine,
+  normalizeStreetText,
+} from './engine.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+const app = express();
+app.disable('x-powered-by');
+app.set('trust proxy', 1);
+app.use(cors());
+app.use(express.json({ limit: '1mb' }));
+
+// Optional ADK Agent Backend URL — set via env var AGENT_BACKEND_URL when linking live Python ADK Agent later
+const DEFAULT_AGENT_URL = process.env.AGENT_BACKEND_URL?.trim() || '';
+
+/**
+ * Validates that a runtime agent_url_override is safe for server-side proxy calls
+ * (blocks metadata endpoints, link-local, and non-HTTP schemes on public Cloud Run).
+ */
+function validateProxyTargetUrl(rawUrl: string): string | null {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      return null;
+    }
+    const host = parsed.hostname.toLowerCase();
+    // Block cloud metadata & loopback / private RFC1918 SSRF targets in production
+    if (
+      host === '169.254.169.254' ||
+      host === 'metadata.google.internal' ||
+      host === 'metadata' ||
+      host.startsWith('169.254.') ||
+      host.startsWith('10.') ||
+      host.startsWith('192.168.') ||
+      /^172\.(1[6-9]|2\d|3[0-1])\./.test(host)
+    ) {
+      return null;
+    }
+    if (process.env.NODE_ENV === 'production' && (host === 'localhost' || host === '127.0.0.1' || host === '::1')) {
+      return null;
+    }
+    return parsed.origin + parsed.pathname.replace(/\/+$/, '');
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * GET /api/health
+ * Health check & runtime configuration inspection for Cloud Run and team verification.
+ */
+app.get('/api/health', (_req, res) => {
+  res.json({
+    status: 'ok',
+    service: 'rtc-stabilization-navigator',
+    version: '0.4.0',
+    metro: 'new-york',
+    fips: '36',
+    mode: DEFAULT_AGENT_URL ? 'LIVE_ADK_AGENT_PROXY' : 'DEMO_WEB_SERVICE',
+    agent_backend_url: DEFAULT_AGENT_URL || null,
+    dataset_counts: {
+      nyc_tracts: 168,
+      demo_blocks_indexed: NYC_BLOCKS_DB.length,
+      demo_311_records: MUNICIPAL_311_COMPLAINTS.length,
+      statutes: NYC_STATUTES.length,
+      relief_programs: NYC_RELIEF_PROGRAMS.length,
+    },
+  });
+});
+
+/**
+ * GET /api/presets
+ * Returns the one-click intake presets for live demo & testing.
+ */
+app.get('/api/presets', (_req, res) => {
+  res.json({ presets: INTAKE_PRESETS });
+});
+
+/**
+ * POST /api/intake/analyze
+ * Primary intake corroboration & stabilization fund matching endpoint.
+ * Implements the Shared JSON Contract (Product Brief Section 6).
+ * Automatically forwards to AGENT_BACKEND_URL (or request agent_url_override) when configured.
+ */
+app.post('/api/intake/analyze', async (req, res) => {
+  const { notes, preset_id, agent_url_override } = req.body ?? {};
+  if (!notes || typeof notes !== 'string' || !notes.trim()) {
+    res.status(400).json({
+      error: 'Missing required field "notes" (string). Do not include tenant names or apartment numbers.',
+    });
+    return;
+  }
+
+  const targetAgentUrl =
+    (typeof agent_url_override === 'string' && agent_url_override.trim()) || DEFAULT_AGENT_URL;
+
+  if (targetAgentUrl) {
+    const safeBaseUrl = validateProxyTargetUrl(targetAgentUrl);
+    if (!safeBaseUrl) {
+      res.status(400).json({
+        error: 'Invalid or disallowed agent_url_override. Provide a public HTTPS ADK Agent URL.',
+      });
+      return;
+    }
+    try {
+      const upstreamUrl = `${safeBaseUrl}/analyze`;
+      const upstreamRes = await fetch(upstreamUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ notes, preset_id }),
+        signal: AbortSignal.timeout(15000),
+      });
+      if (!upstreamRes.ok) {
+        throw new Error(`Upstream ADK agent returned HTTP ${upstreamRes.status}`);
+      }
+      const upstreamJson = await upstreamRes.json();
+      res.json({
+        ...upstreamJson,
+        source_mode: 'LIVE_ADK_AGENT',
+      });
+      return;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unknown upstream error';
+      res.status(502).json({
+        error: `Failed to reach configured ADK Agent endpoint (${targetAgentUrl}): ${msg}`,
+      });
+      return;
+    }
+  }
+
+  const result = analyzeIntakeWithDemoEngine(notes, preset_id);
+  res.json(result);
+});
+
+/**
+ * POST /api/intake/followup
+ * Multi-turn contextual follow-up endpoint (Story 3 / ADK session equivalent).
+ */
+app.post('/api/intake/followup', async (req, res) => {
+  const { question, case_data, case_id, history, agent_url_override } = req.body ?? {};
+  if (!question || typeof question !== 'string' || !question.trim()) {
+    res.status(400).json({ error: 'Missing required field "question".' });
+    return;
+  }
+  if (
+    !case_data ||
+    typeof case_data !== 'object' ||
+    Array.isArray(case_data) ||
+    !Array.isArray(case_data.kept_311) ||
+    !Array.isArray(case_data.set_aside_311) ||
+    !Array.isArray(case_data.funds)
+  ) {
+    res.status(400).json({
+      error:
+        'Missing or malformed "case_data" (expected Shared JSON Contract object with kept_311, set_aside_311, and funds arrays).',
+    });
+    return;
+  }
+
+  const targetAgentUrl =
+    (typeof agent_url_override === 'string' && agent_url_override.trim()) || DEFAULT_AGENT_URL;
+
+  if (targetAgentUrl) {
+    const safeBaseUrl = validateProxyTargetUrl(targetAgentUrl);
+    if (!safeBaseUrl) {
+      res.status(400).json({
+        error: 'Invalid or disallowed agent_url_override. Provide a public HTTPS ADK Agent URL.',
+      });
+      return;
+    }
+    try {
+      const upstreamUrl = `${safeBaseUrl}/followup`;
+      const upstreamRes = await fetch(upstreamUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ case_id, question, case_data, history }),
+        signal: AbortSignal.timeout(15000),
+      });
+      if (!upstreamRes.ok) {
+        throw new Error(`Upstream ADK agent returned HTTP ${upstreamRes.status}`);
+      }
+      const upstreamJson = await upstreamRes.json();
+      res.json({
+        ...upstreamJson,
+        source_mode: 'LIVE_ADK_AGENT',
+      });
+      return;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unknown upstream error';
+      res.status(502).json({
+        error: `Failed to reach configured ADK Agent endpoint (${targetAgentUrl}): ${msg}`,
+      });
+      return;
+    }
+  }
+
+  const reply = answerFollowUpWithDemoEngine({
+    case_id,
+    question,
+    case_data,
+    history,
+  });
+  res.json(reply);
+});
+
+/**
+ * GET /api/equity-audit
+ * Post-output isolated Equity Audit endpoint (Notebook Section 11).
+ * Never enters intake scoring or embeddings.
+ */
+app.get('/api/equity-audit', (_req, res) => {
+  res.json(EQUITY_AUDIT_DATA);
+});
+
+/**
+ * GET /api/data/311
+ * Inspectable demo 311 records + planted DECOY-* traps (optional ?borough= or ?street= filter).
+ */
+app.get('/api/data/311', (req, res) => {
+  const borough = typeof req.query.borough === 'string' ? req.query.borough.toLowerCase() : '';
+  const street =
+    typeof req.query.street === 'string'
+      ? normalizeStreetText(req.query.street).toLowerCase()
+      : '';
+
+  const filtered = MUNICIPAL_311_COMPLAINTS.filter((item) => {
+    if (borough && item.borough.toLowerCase() !== borough) return false;
+    if (street && !item.street_key.includes(street) && !item.block_address.toLowerCase().includes(street))
+      return false;
+    return true;
+  });
+
+  res.json({
+    count: filtered.length,
+    records: filtered,
+  });
+});
+
+/**
+ * GET /api/data/funds
+ * Inspectable NYC stabilization / rental-relief programs with requires_open_habitability_case flags.
+ */
+app.get('/api/data/funds', (_req, res) => {
+  res.json({ programs: NYC_RELIEF_PROGRAMS });
+});
+
+/**
+ * GET /api/data/statutes
+ * Inspectable NYC Housing Maintenance Code & RPAPL statutory references.
+ */
+app.get('/api/data/statutes', (_req, res) => {
+  res.json({ statutes: NYC_STATUTES });
+});
+
+/**
+ * GET /api/contract
+ * Self-documenting Shared JSON Contract & ADK Agent integration instructions for teammates.
+ */
+app.get('/api/contract', (req, res) => {
+  const baseUrl = `${req.protocol}://${req.get('host')}`;
+  res.json({
+    contract_version: 'product-brief-sec-6',
+    invariant: 'Vector search proposes, deterministic rules decide.',
+    how_to_connect_live_adk_agent: {
+      option_1_cloud_run_env_var:
+        'Set AGENT_BACKEND_URL=https://<your-adk-agent-service>.run.app on this Cloud Run service. /api/intake/analyze and /api/intake/followup will automatically proxy to <AGENT_BACKEND_URL>/analyze and <AGENT_BACKEND_URL>/followup.',
+      option_2_runtime_ui_override:
+        'Click "API & Agent Link" in the UI footer to paste and test an ADK Agent URL directly from your browser session.',
+    },
+    endpoints: {
+      health: `GET ${baseUrl}/api/health`,
+      presets: `GET ${baseUrl}/api/presets`,
+      analyze: `POST ${baseUrl}/api/intake/analyze`,
+      followup: `POST ${baseUrl}/api/intake/followup`,
+      equity_audit: `GET ${baseUrl}/api/equity-audit`,
+      raw_311: `GET ${baseUrl}/api/data/311`,
+      funds: `GET ${baseUrl}/api/data/funds`,
+      statutes: `GET ${baseUrl}/api/data/statutes`,
+    },
+  });
+});
+
+// Return clean JSON 404 for unmatched /api/* routes
+app.use('/api', (_req, res) => {
+  res.status(404).json({ error: 'API endpoint not found. See GET /api/contract for available endpoints.' });
+});
+
+// Serve compiled Vite SPA in production
+const candidateDistDirs = [
+  path.resolve(__dirname, '../../dist'),
+  path.resolve(__dirname, '../dist'),
+  path.resolve(process.cwd(), 'dist'),
+];
+const distDir = candidateDistDirs.find((d) => fs.existsSync(path.join(d, 'index.html')));
+
+if (distDir) {
+  app.use(
+    '/assets',
+    express.static(path.join(distDir, 'assets'), { maxAge: '1y', immutable: true })
+  );
+  app.use(express.static(distDir, { maxAge: 0 }));
+  app.get('*', (req, res, next) => {
+    if (req.path.startsWith('/api/')) {
+      next();
+      return;
+    }
+    res.setHeader('Cache-Control', 'no-cache');
+    res.sendFile(path.join(distDir, 'index.html'));
+  });
+}
+
+// CRITICAL: Listen on 0.0.0.0 and honor Cloud Run's injected $PORT (defaults to 8080)
+const PORT = Number(process.env.PORT || 8080);
+const server = app.listen(PORT, '0.0.0.0', () => {
+  console.log(
+    `[Stabilization Navigator] Listening on http://0.0.0.0:${PORT} (mode=${DEFAULT_AGENT_URL ? 'LIVE_ADK_AGENT' : 'DEMO_WEB_SERVICE'})`
+  );
+});
+
+// Graceful Cloud Run SIGTERM/SIGINT shutdown
+const shutdown = (signal: string) => {
+  console.log(`[Stabilization Navigator] Received ${signal}, shutting down cleanly...`);
+  server.close(() => process.exit(0));
+  setTimeout(() => process.exit(1), 8000).unref();
+};
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on('SIGINT', () => shutdown('SIGINT'));

@@ -1,0 +1,27 @@
+# Dependencies & build artifacts (rebuilt cleanly inside Cloud Build)
+node_modules/
+/dist/
+/dist-server/
+/coverage/
+
+# Tests, documentation & deployment scripts (not needed for container build)
+/tests/
+/docs/
+/README.md
+/deploy.sh
+
+# VCS, ignore metadata & local environment / secrets
+.git/
+.gitignore
+.gcloudignore
+.dockerignore
+.env
+.env.*
+
+# Logs & editor/OS clutter
+*.log
+*.tmp
+*.swp
+.DS_Store
+.vscode/
+.idea/
