@@ -340,11 +340,6 @@ export const CaptureView: React.FC<CaptureViewProps> = ({
         </div>
       )}
 
-      <p className="pii-notice">
-        <em>Keep notes at the 100-block level.</em> Tenant names and apartment numbers are treated as
-        PII and dropped before storage.
-      </p>
-
       <div className="capture-action-row" style={{ justifyContent: 'flex-end' }}>
         <div className="analyze-control-group">
           <kbd className="shortcut-hint" title="Keyboard shortcut to analyze">
