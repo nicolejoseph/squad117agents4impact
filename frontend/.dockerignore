@@ -1,0 +1,12 @@
+node_modules/
+dist/
+dist-server/
+coverage/
+tests/
+docs/
+README.md
+deploy.sh
+.git/
+.gitignore
+.gcloudignore
+*.log
