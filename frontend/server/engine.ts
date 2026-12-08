@@ -97,6 +97,7 @@ function resolveBlockAndTract(normalizedNotes: string): {
   block: BlockTractRecord;
   customBlockLabel?: string;
   forceSilent: boolean;
+  explicitSilentOverrideOnCorroborated: boolean;
 } {
   const lower = normalizedNotes.toLowerCase();
 
@@ -104,6 +105,7 @@ function resolveBlockAndTract(normalizedNotes: string): {
     lower.includes('silent block') ||
     lower.includes('0 open 311') ||
     lower.includes('zero open 311') ||
+    lower.includes('no open 311') ||
     lower.includes('no prior 311') ||
     lower.includes('has not called 311') ||
     lower.includes("hasn't called 311") ||
@@ -115,6 +117,7 @@ function resolveBlockAndTract(normalizedNotes: string): {
       return {
         block: record,
         forceSilent: Boolean(record.default_silent || explicitSilentCue),
+        explicitSilentOverrideOnCorroborated: Boolean(!record.default_silent && explicitSilentCue),
       };
     }
   }
@@ -131,7 +134,7 @@ function resolveBlockAndTract(normalizedNotes: string): {
     inferredBorough = 'Queens';
 
   const fallbackBase =
-    NYC_BLOCKS_DB.find((b) => b.borough === inferredBorough && (!b.default_silent || explicitSilentCue)) ||
+    NYC_BLOCKS_DB.find((b) => b.borough === inferredBorough && !b.default_silent) ||
     NYC_BLOCKS_DB[0];
 
   const customStreet = customBlockMatch ? customBlockMatch[2] : undefined;
@@ -139,6 +142,7 @@ function resolveBlockAndTract(normalizedNotes: string): {
     block: fallbackBase,
     customBlockLabel: customStreet ? `100-block of ${customStreet}` : undefined,
     forceSilent: explicitSilentCue,
+    explicitSilentOverrideOnCorroborated: explicitSilentCue,
   };
 }
 
@@ -156,7 +160,10 @@ function resolveHearingDetails(
 } {
   const lower = notes.toLowerCase();
 
-  if (presetId === 'bronx-corroborated' || (lower.includes('monday 9:30') && lower.includes('149'))) {
+  if (
+    presetId === 'bronx-corroborated' ||
+    (lower.includes('monday 9:30') && (lower.includes('metropolitan') || lower.includes('149')))
+  ) {
     return {
       hearing_summary: 'Monday, Dec 14 at 9:30 AM (65h 43m)',
       hearing_short: 'Mon · 9:30',
@@ -168,7 +175,7 @@ function resolveHearingDetails(
     };
   }
 
-  if (presetId === 'brooklyn-silent' || lower.includes('dec 22')) {
+  if (presetId === 'bronx-silent' || presetId === 'brooklyn-silent' || lower.includes('dec 22')) {
     return {
       hearing_summary: 'Friday, Dec 22 at 10:00 AM (14 days)',
       hearing_short: '14 days',
@@ -320,7 +327,8 @@ export function analyzeIntakeWithDemoEngine(
   const startMs = Date.now();
   const piiResult = scrubPii(rawNotes);
   const normalizedNotes = normalizeStreetText(piiResult.sanitized);
-  const { block, customBlockLabel, forceSilent } = resolveBlockAndTract(normalizedNotes);
+  const { block, customBlockLabel, explicitSilentOverrideOnCorroborated } =
+    resolveBlockAndTract(normalizedNotes);
   const blockLabel = customBlockLabel || block.block_label;
   const hearing = resolveHearingDetails(normalizedNotes, presetId);
   const hazards = detectHazards(normalizedNotes);
@@ -329,19 +337,26 @@ export function analyzeIntakeWithDemoEngine(
   const kept_311: Kept311Record[] = [];
   const set_aside_311: SetAside311Record[] = [];
 
-  if (!forceSilent) {
+  // Evaluate candidates on naturally silent corridors (e.g. 36005019700 -> DECOY-NEWY-04 set aside)
+  // as well as corroborated blocks; only suppress when user explicitly overrides a corroborated street as silent.
+  if (!explicitSilentOverrideOnCorroborated) {
     const candidates = MUNICIPAL_311_COMPLAINTS.filter((c) => c.street_key === block.street_key);
     const lowerNotes = normalizedNotes.toLowerCase();
 
     for (const c of candidates) {
       const keywordHits = c.keywords.filter((kw) => lowerNotes.includes(kw)).length;
       const adjustedSim =
-        presetId === 'bronx-corroborated'
+        presetId === 'bronx-corroborated' ||
+        presetId === 'bronx-silent' ||
+        presetId === 'brooklyn-silent'
           ? c.base_similarity
           : Math.min(0.96, Number((c.base_similarity + Math.min(0.05, keywordHits * 0.015)).toFixed(2)));
 
       const displayAddr = customBlockLabel
-        ? c.block_address.replace(/E 149 St|St Nicholas Ave|Roosevelt Ave|Flatbush Ave/i, blockLabel.replace('100-block of ', ''))
+        ? c.block_address.replace(
+            /1600 Block Metropolitan Ave|1500 Block Metropolitan Ave|1000 Block St Nicholas Ave|900 Block St Nicholas Ave|100 Block 53-109 63 St|300 Block Gates Ave/i,
+            customBlockLabel
+          )
         : c.block_address;
 
       // Deterministic Rule Gate: Residential AND Open AND violations_found > 0
@@ -372,7 +387,7 @@ export function analyzeIntakeWithDemoEngine(
           similarity: adjustedSim,
           reason: 'Zero violations on inspection',
         });
-      } else {
+      } else if (!block.default_silent) {
         kept_311.push({
           request_id: c.request_id,
           block_address: displayAddr,
@@ -392,76 +407,97 @@ export function analyzeIntakeWithDemoEngine(
   const case_status: CaseStatus =
     kept_311.length > 0 ? 'CORROBORATED' : 'SILENT_BLOCK_FALLBACK';
 
-  // Step 2: Select primary NYC Statute deterministically
-  const statuteRecord = hazards.hasHeat
-    ? NYC_STATUTES[0]
-    : hazards.hasMold
+  // Step 2: Select primary NYC Statute deterministically using real BigQuery statutory records
+  const statuteRecord =
+    kept_311.length > 0 && (hazards.hasMold || hazards.hasWater)
       ? NYC_STATUTES[1]
-      : NYC_STATUTES[2];
+      : hazards.hasHeat
+        ? NYC_STATUTES[0]
+        : NYC_STATUTES[2];
 
   // Step 3: Deterministic Fund Eligibility Rules (requires_open_habitability_case TRUE vs FALSE)
-  const habitabilityProg = NYC_RELIEF_PROGRAMS[0];
-  const erapProg = NYC_RELIEF_PROGRAMS[1];
-  const secondaryFallbackProg =
-    block.borough === 'Brooklyn' ? NYC_RELIEF_PROGRAMS[2] : NYC_RELIEF_PROGRAMS[3];
+  const erpClinicProg = NYC_RELIEF_PROGRAMS[0]; // BUL-NY-04 (requires_open_habitability_case: true)
+  const rtcSpiegelProg = NYC_RELIEF_PROGRAMS[1]; // BUL-NY-02 (requires_open_habitability_case: true)
+  const hraOneShotProg = NYC_RELIEF_PROGRAMS[2]; // BUL-NY-01 (requires_open_habitability_case: false)
+  const cityFhepsProg = NYC_RELIEF_PROGRAMS[3]; // BUL-NY-03 (requires_open_habitability_case: false)
 
-  const habitabilityFundTitle =
-    block.borough === 'Bronx' || presetId === 'brooklyn-silent'
-      ? 'Bronx Emergency Habitability Grant'
-      : `${block.borough} Emergency Habitability Grant`;
+  const primaryCorroboratedProg =
+    block.borough === 'Bronx' || block.borough === 'Brooklyn'
+      ? erpClinicProg
+      : rtcSpiegelProg;
 
   const funds: FundMatch[] =
     case_status === 'CORROBORATED'
       ? [
           {
-            program_name: habitabilityFundTitle,
-            agency: habitabilityProg.agency,
-            coverage_note: habitabilityProg.coverage_note,
+            program_name: primaryCorroboratedProg.program_name,
+            agency: primaryCorroboratedProg.agency,
+            coverage_note: primaryCorroboratedProg.coverage_note,
             requires_open_habitability_case: true,
             status: 'PRIMARY',
             rationale: `Matched. requires_open_habitability_case = TRUE. Corroborated by ${kept_311.length} open residential 311 record(s) on ${blockLabel}.`,
-            intake_url: habitabilityProg.intake_url,
+            intake_url: primaryCorroboratedProg.intake_url,
           },
           {
-            program_name: erapProg.program_name,
-            agency: erapProg.agency,
-            coverage_note: erapProg.coverage_note,
+            program_name: hraOneShotProg.program_name,
+            agency: hraOneShotProg.agency,
+            coverage_note: hraOneShotProg.coverage_note,
             requires_open_habitability_case: false,
             status: 'FALLBACK',
             rationale:
-              'Eligible fallback. requires_open_habitability_case = FALSE. Queue if primary habitability grant is exhausted or denied.',
-            intake_url: erapProg.intake_url,
+              'Eligible fallback. requires_open_habitability_case = FALSE. Clears up to $15,000 in arrears for NYC households <=200% FPL if primary habitability grant is exhausted.',
+            intake_url: hraOneShotProg.intake_url,
+          },
+          {
+            program_name: cityFhepsProg.program_name,
+            agency: cityFhepsProg.agency,
+            coverage_note: cityFhepsProg.coverage_note,
+            requires_open_habitability_case: false,
+            status: 'FALLBACK',
+            rationale:
+              'Eligible fallback. requires_open_habitability_case = FALSE. Combines arrears clearance with ongoing monthly rent supplements via Homebase.',
+            intake_url: cityFhepsProg.intake_url,
           },
         ]
       : [
           {
-            program_name: habitabilityFundTitle,
-            agency: habitabilityProg.agency,
-            coverage_note: habitabilityProg.coverage_note,
+            program_name: erpClinicProg.program_name,
+            agency: erpClinicProg.agency,
+            coverage_note: erpClinicProg.coverage_note,
             requires_open_habitability_case: true,
             status: 'INELIGIBLE_PENDING_311',
             rationale:
               'Blocked. requires_open_habitability_case = TRUE. No open residential 311 is on file for this block. Will re-run automatically if a 311 is filed and opened within 48h.',
-            intake_url: habitabilityProg.intake_url,
+            intake_url: erpClinicProg.intake_url,
           },
           {
-            program_name: erapProg.program_name,
-            agency: erapProg.agency,
-            coverage_note: erapProg.coverage_note,
+            program_name: rtcSpiegelProg.program_name,
+            agency: rtcSpiegelProg.agency,
+            coverage_note: rtcSpiegelProg.coverage_note,
+            requires_open_habitability_case: true,
+            status: 'INELIGIBLE_PENDING_311',
+            rationale:
+              'Blocked. requires_open_habitability_case = TRUE. Requires an open official HPD violation on file before stipulation funds can release.',
+            intake_url: rtcSpiegelProg.intake_url,
+          },
+          {
+            program_name: hraOneShotProg.program_name,
+            agency: hraOneShotProg.agency,
+            coverage_note: hraOneShotProg.coverage_note,
             requires_open_habitability_case: false,
             status: 'PRIMARY',
-            rationale: `Matched. requires_open_habitability_case = FALSE. Rent burden on tract is ${block.severe_rent_burden_pct}% severe (ACS); household qualifies under the hardship clause.`,
-            intake_url: erapProg.intake_url,
+            rationale: `Matched. requires_open_habitability_case = FALSE. Rent burden on tract is ${block.severe_rent_burden_pct}% severe (ACS); household <=200% FPL qualifies under emergency arrears rules without a prior 311.`,
+            intake_url: hraOneShotProg.intake_url,
           },
           {
-            program_name: secondaryFallbackProg.program_name,
-            agency: secondaryFallbackProg.agency,
-            coverage_note: secondaryFallbackProg.coverage_note,
+            program_name: cityFhepsProg.program_name,
+            agency: cityFhepsProg.agency,
+            coverage_note: cityFhepsProg.coverage_note,
             requires_open_habitability_case: false,
             status: 'FALLBACK',
             rationale:
-              'Eligible. Family below 50% AMI (self-reported). Queue if ERAP Bridge denied.',
-            intake_url: secondaryFallbackProg.intake_url,
+              'Eligible fallback. requires_open_habitability_case = FALSE. Queue via Homebase for up to $18,000 arrears + monthly supplement if One Shot Deal is insufficient.',
+            intake_url: cityFhepsProg.intake_url,
           },
         ];
 
@@ -473,10 +509,19 @@ export function analyzeIntakeWithDemoEngine(
       ? "100-block 311 records corroborate block conditions, not apartment-level habitability. Not a substitute for an HPD inspection, and does not reflect the tenant's live Housing Court docket."
       : 'Zero open 311 matches does not prove the building is safe. The agent treats a quiet block in a high-burden tract as a signal of under-reporting, not of adequacy.';
 
+  const tractSummaryPhrase = blockLabel.includes(block.census_tract_geoid)
+    ? `${block.severe_rent_burden_pct}% severe rent burden`
+    : `tract ${block.census_tract_geoid}, ${block.severe_rent_burden_pct}% severe rent burden`;
+
+  const setAsideSilentNote =
+    set_aside_311.length > 0
+      ? ` (${set_aside_311.length} closed/excluded decoy set aside: ${set_aside_311.map((s) => `${s.request_id} — ${s.reason}`).join('; ')})`
+      : '';
+
   const attorney_memo_draft =
     case_status === 'CORROBORATED'
-      ? `Re. ${hearing.hearing_summary.split(' (')[0]} nonpayment hearing, ${block.court_name}. RTC case opened at intake, 12/08.\n\nPosture. Tenant reports active residential hazards on the ${blockLabel.replace('100-block of ', '')} 100-block — ${kept_311.map((k) => `${k.complaint_type.toLowerCase()} (${k.summary})`).join(', ')}. 311 corroborates each at the block level (open, residential, not yet closed): request IDs ${kept_311.map((k) => k.request_id).join(', ')}.\n\nProposed defense. Habitability under ${statuteRecord.code_citation} and § 27-2005; move for rent escrow under RPAPL § 755 pending inspection. Ask the court to order HPD emergency inspection of the unit — the 100-block corroboration supports probable cause but does not itself prove the unit.\n\nRelief parallel track. ${primaryFund.program_name} (primary, requires an open habitability case — satisfied). ${fallbackFund ? `${fallbackFund.program_name} queued as fallback if primary is denied.` : ''}`
-      : `Re. ${hearing.hearing_summary.split(' (')[0]} nonpayment appearance, ${block.court_name}. RTC case opened at intake, 12/08.\n\nPosture. Tenant reports ${hazards.primaryHazardPlainEn} and rent arrears on the ${blockLabel.replace('100-block of ', '')} 100-block (tract ${block.census_tract_geoid}, ${block.severe_rent_burden_pct}% severe rent burden). Zero open residential 311 complaints are currently on file — consistent with documented under-reporting rather than building adequacy.\n\nProposed defense. Assert breach of warranty of habitability under RPL § 235-b and ${statuteRecord.code_citation}; request an immediate court-ordered HPD inspection. Tenant is filing an HPD 311 complaint today (${hazards.hpdCategory}) and gathering dated unit photos.\n\nRelief parallel track. Habitability-gated grants blocked pending open 311. Routed immediately to ${primaryFund.program_name} (primary, requires_open_habitability_case = FALSE) with ${fallbackFund ? fallbackFund.program_name : 'HRA emergency arrears'} queued as fallback so emergency rent aid is not delayed.`;
+      ? `Re. ${hearing.hearing_summary.split(' (')[0]} nonpayment hearing, ${block.court_name}. RTC case opened at intake, 12/08.\n\nPosture. Tenant reports active residential hazards on ${blockLabel} — ${kept_311.map((k) => `${k.complaint_type.toLowerCase()} (${k.summary})`).join(', ')}. 311 corroborates each at the block level (open, residential, not yet closed): request IDs ${kept_311.map((k) => k.request_id).join(', ')}.\n\nProposed defense. Habitability & rent-impairing defense under ${statuteRecord.code_citation}; move for rent escrow under RPAPL § 755 pending inspection. Ask the court to order HPD emergency inspection of the unit — the 100-block corroboration supports probable cause but does not itself prove the unit.\n\nRelief parallel track. ${primaryFund.program_name} (primary, requires an open habitability case — satisfied). ${fallbackFund ? `${fallbackFund.program_name} queued as fallback if primary is denied.` : ''}`
+      : `Re. ${hearing.hearing_summary.split(' (')[0]} nonpayment appearance, ${block.court_name}. RTC case opened at intake, 12/08.\n\nPosture. Tenant reports ${hazards.primaryHazardPlainEn} and rent arrears in ${blockLabel} (${tractSummaryPhrase}). Zero open residential 311 complaints are currently on file${setAsideSilentNote} — consistent with documented under-reporting rather than building adequacy.\n\nProposed defense. Assert breach of warranty of habitability under RPL § 235-b and ${statuteRecord.code_citation}; request an immediate court-ordered HPD inspection. Tenant is filing an HPD 311 complaint today (${hazards.hpdCategory}) and gathering dated unit photos.\n\nRelief parallel track. Habitability-gated grants blocked pending open 311. Routed immediately to ${primaryFund.program_name} (primary, requires_open_habitability_case = FALSE) with ${fallbackFund ? fallbackFund.program_name : 'CityFHEPS Prevention'} queued as fallback so emergency rent aid is not delayed.`;
 
   const scriptEn =
     case_status === 'SILENT_BLOCK_FALLBACK'
@@ -490,13 +535,13 @@ export function analyzeIntakeWithDemoEngine(
 
   const matchedPlainEn =
     case_status === 'CORROBORATED'
-      ? habitabilityProg.plain_description_en
-      : erapProg.plain_description_en;
+      ? primaryCorroboratedProg.plain_description_en
+      : hraOneShotProg.plain_description_en;
 
   const matchedPlainEs =
     case_status === 'CORROBORATED'
-      ? habitabilityProg.plain_description_es
-      : erapProg.plain_description_es;
+      ? primaryCorroboratedProg.plain_description_es
+      : hraOneShotProg.plain_description_es;
 
   const tenant_printout: TenantPrintout = {
     court_reminder:
@@ -583,7 +628,7 @@ export function analyzeIntakeWithDemoEngine(
   const caseNum =
     presetId === 'bronx-corroborated'
       ? '04'
-      : presetId === 'brooklyn-silent'
+      : presetId === 'bronx-silent' || presetId === 'brooklyn-silent'
         ? '07'
         : String(++caseSequence).padStart(2, '0');
 
@@ -682,6 +727,16 @@ export function answerFollowUpWithDemoEngine(req: FollowUpRequest): FollowUpResp
       };
     }
 
+    if (kept.length === 0) {
+      const d = setAside[0];
+      return {
+        answer: `On this silent corridor, vector search proposed ${setAside.length} semantically similar complaint(s) — including ${d.request_id} ("${d.summary || d.complaint_type}", similarity ${d.similarity.toFixed(2)}) — but deterministic SQL rules set ${setAside.length === 1 ? 'it' : 'them'} aside (${d.reason}). Because zero open residential 311 records remain on file, the case routes to SILENT_BLOCK_FALLBACK rather than citing an abated complaint in Housing Court.`,
+        rule_trace: `WHERE property_type = 'Residential' AND closed_date IS NULL AND violations_found > 0 -> REJECT (${d.request_id}: ${d.reason}) -> SILENT_BLOCK_FALLBACK`,
+        suggested_ui_action: 'EXPAND_SET_ASIDE',
+        source_mode: 'DEMO_WEB_SERVICE',
+      };
+    }
+
     const breakdown = setAside
       .slice(0, 3)
       .map((d) => `${d.request_id} (${d.reason}, sim ${d.similarity.toFixed(2)})`)
@@ -696,7 +751,17 @@ export function answerFollowUpWithDemoEngine(req: FollowUpRequest): FollowUpResp
   }
 
   // Check if user asks about blocked grant / fund eligibility
-  if (q.includes('fund') || q.includes('grant') || q.includes('erap') || q.includes('blocked') || q.includes('eligib')) {
+  if (
+    q.includes('fund') ||
+    q.includes('grant') ||
+    q.includes('erap') ||
+    q.includes('one shot') ||
+    q.includes('oneshot') ||
+    q.includes('cityfheps') ||
+    q.includes('spiegel') ||
+    q.includes('blocked') ||
+    q.includes('eligib')
+  ) {
     const summary = fundsList
       .map(
         (f) =>
@@ -711,7 +776,14 @@ export function answerFollowUpWithDemoEngine(req: FollowUpRequest): FollowUpResp
   }
 
   // Check if user asks about 100-block boundary / unit proof / court motion
-  if (q.includes('100-block') || q.includes('boundary') || q.includes('prove') || q.includes('apartment') || q.includes('inspection') || q.includes('755')) {
+  if (
+    q.includes('100-block') ||
+    q.includes('boundary') ||
+    q.includes('prove') ||
+    q.includes('apartment') ||
+    q.includes('inspection') ||
+    q.includes('755')
+  ) {
     return {
       answer: `Public NYC 311 records are anonymized/matched at the 100-block level, so they corroborate neighborhood/building-corridor conditions (supporting probable cause to request an emergency HPD inspection and an RPAPL § 755 rent-escrow stay), but they do NOT prove inside-the-apartment conditions or lease standing. That is why the Tenant Printout instructs the tenant to bring dated unit photos, indoor temperature logs, and lease/rent receipts on court morning.`,
       rule_trace: 'evidentiary_boundary: 100_block_corroboration != unit_level_hpd_violation',

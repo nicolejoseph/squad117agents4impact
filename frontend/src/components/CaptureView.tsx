@@ -20,13 +20,19 @@ const EXTRA_BOROUGH_SCENARIOS: Array<{ id: string; label: string; notes: string 
     id: 'manhattan-custom',
     label: 'Manhattan',
     notes:
-      'Tuesday 9:30 AM nonpayment hearing, Manhattan Housing Court. Tenant on St Nicholas Ave, 1800 block in Harlem. Building-wide boiler outage overnight and peeling lead-suspect paint on bedroom ceiling. Two children under 6. No prior HP action.',
+      'Tuesday 9:30 AM nonpayment hearing, Manhattan Housing Court. Tenant on 1000 Block St Nicholas Ave in Harlem, Manhattan. Building-wide boiler outage overnight and peeling lead-suspect paint on bedroom ceiling. Two children under 6. No prior HP action.',
+  },
+  {
+    id: 'brooklyn-custom',
+    label: 'Brooklyn',
+    notes:
+      'Thursday 9:30 AM nonpayment hearing, Brooklyn Housing Court. Tenant on 300 Block Gates Ave in Bed-Stuy, Brooklyn. Active plumbing leak behind bathroom wall, recurring black mold, and intermittent hot water outage across upper apartments.',
   },
   {
     id: 'queens-custom',
     label: 'Queens',
     notes:
-      'Wednesday 9:30 AM nonpayment hearing, Queens Housing Court. Tenant on Roosevelt Ave, 8800 block in Jackson Heights. Chronic bathroom wall moisture, black mold spreading to closet, and no hot water in upper apartments for four days.',
+      'Wednesday 9:30 AM nonpayment hearing, Queens Housing Court. Tenant on 100 Block 53-109 63 St in Woodside, Queens. Chronic bathroom wall moisture, black mold spreading to closet, and no hot water in upper apartments for four days.',
   },
 ];
 
@@ -183,7 +189,7 @@ export const CaptureView: React.FC<CaptureViewProps> = ({
           value={notes}
           onChange={(e) => onChangeNotes(e.target.value, undefined)}
           onKeyDown={handleKeyDown}
-          placeholder="Example: Monday 9:30 AM nonpayment hearing, Bronx Housing Court. Tenant on E 149 St, 2500 block. Radiators cold since Thursday..."
+          placeholder="Example: Monday 9:30 AM nonpayment hearing, Bronx Housing Court. Tenant on 1600 Block Metropolitan Ave in the Bronx. Radiators cold since Thursday..."
         />
         <div className="notes-toolbar">
           <div className="voice-controls">

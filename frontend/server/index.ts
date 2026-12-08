@@ -85,6 +85,96 @@ app.get('/api/health', (_req, res) => {
 });
 
 /**
+ * GET /api/agent-ping
+ * Probes an ADK Agent backend (?url=... or DEFAULT_AGENT_URL) at /health (falling back to / on 404).
+ */
+app.get('/api/agent-ping', async (req, res) => {
+  const startMs = Date.now();
+  const queryUrl = typeof req.query.url === 'string' ? req.query.url.trim() : '';
+  const targetAgentUrl = queryUrl || DEFAULT_AGENT_URL;
+
+  if (!targetAgentUrl) {
+    res.status(400).json({
+      ok: false,
+      target_url: '',
+      latency_ms: Date.now() - startMs,
+      error: 'No ADK Agent URL provided (?url=...) and AGENT_BACKEND_URL is not configured.',
+    });
+    return;
+  }
+
+  const safeBaseUrl = validateProxyTargetUrl(targetAgentUrl);
+  if (!safeBaseUrl) {
+    res.status(400).json({
+      ok: false,
+      target_url: targetAgentUrl,
+      latency_ms: Date.now() - startMs,
+      error: 'Invalid or disallowed target URL. Provide a public HTTP/HTTPS ADK Agent URL.',
+    });
+    return;
+  }
+
+  try {
+    let upstreamRes = await fetch(`${safeBaseUrl}/health`, {
+      method: 'GET',
+      headers: { Accept: 'application/json, text/plain;q=0.8, */*;q=0.5' },
+      signal: AbortSignal.timeout(10000),
+    });
+
+    if (upstreamRes.status === 404) {
+      upstreamRes = await fetch(`${safeBaseUrl}/`, {
+        method: 'GET',
+        headers: { Accept: 'application/json, text/plain;q=0.8, */*;q=0.5' },
+        signal: AbortSignal.timeout(10000),
+      });
+    }
+
+    const latency_ms = Date.now() - startMs;
+    const contentType = upstreamRes.headers.get('content-type') || '';
+    let detail: unknown;
+    try {
+      if (contentType.includes('application/json')) {
+        detail = await upstreamRes.json();
+      } else {
+        const text = await upstreamRes.text();
+        detail = text ? text.slice(0, 300) : undefined;
+      }
+    } catch {
+      detail = undefined;
+    }
+
+    if (!upstreamRes.ok) {
+      res.json({
+        ok: false,
+        target_url: safeBaseUrl,
+        status_code: upstreamRes.status,
+        latency_ms,
+        detail,
+        error: `Upstream ADK agent returned HTTP ${upstreamRes.status}`,
+      });
+      return;
+    }
+
+    res.json({
+      ok: true,
+      target_url: safeBaseUrl,
+      status_code: upstreamRes.status,
+      latency_ms,
+      detail,
+    });
+  } catch (err) {
+    const latency_ms = Date.now() - startMs;
+    const msg = err instanceof Error ? err.message : 'Unknown connection error';
+    res.json({
+      ok: false,
+      target_url: safeBaseUrl,
+      latency_ms,
+      error: `Failed to reach ADK Agent (${safeBaseUrl}): ${msg}`,
+    });
+  }
+});
+
+/**
  * GET /api/presets
  * Returns the one-click intake presets for live demo & testing.
  */
@@ -124,7 +214,7 @@ app.post('/api/intake/analyze', async (req, res) => {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ notes, preset_id }),
-        signal: AbortSignal.timeout(15000),
+        signal: AbortSignal.timeout(60000),
       });
       if (!upstreamRes.ok) {
         throw new Error(`Upstream ADK agent returned HTTP ${upstreamRes.status}`);
@@ -190,7 +280,7 @@ app.post('/api/intake/followup', async (req, res) => {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ case_id, question, case_data, history }),
-        signal: AbortSignal.timeout(15000),
+        signal: AbortSignal.timeout(60000),
       });
       if (!upstreamRes.ok) {
         throw new Error(`Upstream ADK agent returned HTTP ${upstreamRes.status}`);
@@ -285,6 +375,7 @@ app.get('/api/contract', (req, res) => {
     },
     endpoints: {
       health: `GET ${baseUrl}/api/health`,
+      agent_ping: `GET ${baseUrl}/api/agent-ping`,
       presets: `GET ${baseUrl}/api/presets`,
       analyze: `POST ${baseUrl}/api/intake/analyze`,
       followup: `POST ${baseUrl}/api/intake/followup`,

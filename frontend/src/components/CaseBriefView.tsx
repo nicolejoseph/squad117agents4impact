@@ -257,8 +257,11 @@ export const CaseBriefView: React.FC<CaseBriefViewProps> = ({
         'Translate the Tenant Printout to Spanish',
       ]
     : [
+        firstDecoyId
+          ? `Why did you set aside ${firstDecoyId}?`
+          : 'Why were nearby complaints set aside?',
         'Why is the Habitability Grant blocked?',
-        'Why does ERAP Bridge still match with 0 open 311s?',
+        'Why does One Shot Deal still match with 0 open 311s?',
         'Translate the Tenant Printout to Spanish',
       ];
 
@@ -409,6 +412,12 @@ export const CaseBriefView: React.FC<CaseBriefViewProps> = ({
               <>
                 Proposed <span className="ink-num">{totalProposed}</span> · kept{' '}
                 <span className="emerald-num">{data.kept_311.length}</span> · set aside{' '}
+                <span className="crimson-num">{data.set_aside_311.length}</span>
+              </>
+            ) : data.set_aside_311.length > 0 ? (
+              <>
+                Proposed <span className="ink-num">{data.set_aside_311.length}</span> · kept{' '}
+                <span className="ink-num">0</span> · set aside{' '}
                 <span className="crimson-num">{data.set_aside_311.length}</span>
               </>
             ) : (
@@ -574,6 +583,48 @@ export const CaseBriefView: React.FC<CaseBriefViewProps> = ({
               <span>
                 <strong>Rent burden</strong> · {data.tract_context.severe_rent_burden_pct}% severe
               </span>
+            </div>
+          </div>
+        )}
+
+        {!isCorroborated && data.set_aside_311.length > 0 && (
+          <div style={{ marginTop: '16px' }}>
+            <div className="group-heading">
+              <span className="status-dot crimson" aria-hidden="true" />
+              <strong>Set aside by deterministic rules</strong>
+              <span className="hint">closed · commercial · non-residential</span>
+            </div>
+            <div className="table-scroll-wrap">
+              <table className="records-table records-table-aligned records-table-setaside">
+                <colgroup>
+                  <col style={{ width: '132px' }} />
+                  <col />
+                  <col style={{ width: '215px' }} />
+                  <col style={{ width: '56px' }} />
+                </colgroup>
+                <thead>
+                  <tr>
+                    <th>REQUEST</th>
+                    <th>COMPLAINT</th>
+                    <th>RULE / SET ASIDE REASON</th>
+                    <th className="num">SIM</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.set_aside_311.map((decoy) => (
+                    <tr key={decoy.request_id}>
+                      <td className="mono-id muted">{decoy.request_id}</td>
+                      <td className="record-summary-muted">
+                        {decoy.complaint_type
+                          ? `${decoy.complaint_type} · ${decoy.summary || ''}`
+                          : decoy.block_address}
+                      </td>
+                      <td className="exclusion-reason">{decoy.reason}</td>
+                      <td className="num mono-id muted">{decoy.similarity.toFixed(2)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           </div>
         )}

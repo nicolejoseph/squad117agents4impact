@@ -145,6 +145,18 @@ export interface EquityAuditRow {
   is_total?: boolean;
 }
 
+export interface EquityAuditCohortRow {
+  cohort: string;
+  tracts: number;
+  severe_rent_burden_pct: number;
+  filings_per_1k_renters: number;
+  no_vehicle_pct: number;
+  black_pct: number;
+  hispanic_pct: number;
+  asian_pct: number;
+  white_pct: number;
+}
+
 export interface EquityAuditResponse {
   headline_skipped_households: number;
   total_tracts: number;
@@ -158,4 +170,8 @@ export interface EquityAuditResponse {
     description: string;
   }>;
   isolation_statement: string;
+  silent_tracts_count?: number;
+  open_311_tracts_count?: number;
+  cohort_rows?: EquityAuditCohortRow[];
+  cohort_insight?: string;
 }

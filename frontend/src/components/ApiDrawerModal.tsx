@@ -14,6 +14,47 @@ export const ApiDrawerModal: React.FC<ApiDrawerModalProps> = ({
   onClose,
 }) => {
   const [draftUrl, setDraftUrl] = useState(agentUrlOverride);
+  const [pingStatus, setPingStatus] = useState<{
+    testing: boolean;
+    success?: boolean;
+    message?: string;
+  }>({ testing: false });
+
+  const testConnection = async () => {
+    const targetUrl = draftUrl.trim();
+    if (!targetUrl) {
+      setPingStatus({
+        testing: false,
+        success: true,
+        message: 'Built-in Demo Web Service active (no override needed)',
+      });
+      return;
+    }
+    setPingStatus({ testing: true });
+    try {
+      const res = await fetch(`/api/agent-ping?url=${encodeURIComponent(targetUrl)}`);
+      const data = await res.json();
+      if (data.ok) {
+        setPingStatus({
+          testing: false,
+          success: true,
+          message: `Reachable (${data.status}): ${data.message || 'ADK agent responding'}`,
+        });
+      } else {
+        setPingStatus({
+          testing: false,
+          success: false,
+          message: data.error || `Unreachable (status ${data.status})`,
+        });
+      }
+    } catch (err: any) {
+      setPingStatus({
+        testing: false,
+        success: false,
+        message: err.message || 'Ping failed',
+      });
+    }
+  };
 
   useEffect(() => {
     if (isOpen) {
@@ -70,17 +111,29 @@ export const ApiDrawerModal: React.FC<ApiDrawerModalProps> = ({
         <div className="eyebrow" style={{ marginTop: '18px' }}>
           LINK LIVE ADK AGENT URL (OPTIONAL OVERRIDE)
         </div>
-        <div style={{ display: 'flex', gap: '8px', marginBottom: '18px' }}>
+        <div style={{ display: 'flex', gap: '8px', marginBottom: '8px' }}>
           <input
             type="url"
             className="followup-input"
             placeholder="https://your-adk-agent-xyz.run.app (leave blank for built-in Demo Web Service)"
             value={draftUrl}
-            onChange={(e) => setDraftUrl(e.target.value)}
+            onChange={(e) => {
+              setDraftUrl(e.target.value);
+              setPingStatus({ testing: false });
+            }}
           />
           <button
             type="button"
             className="outline-action-btn"
+            disabled={pingStatus.testing}
+            onClick={testConnection}
+          >
+            {pingStatus.testing ? 'Testing…' : 'Test Ping'}
+          </button>
+          <button
+            type="button"
+            className="outline-action-btn"
+            style={{ background: 'var(--ink-primary)', color: '#fff' }}
             onClick={() => {
               onSaveAgentUrl(draftUrl.trim());
               onClose();
@@ -89,6 +142,20 @@ export const ApiDrawerModal: React.FC<ApiDrawerModalProps> = ({
             Save
           </button>
         </div>
+        {pingStatus.message && (
+          <div
+            style={{
+              fontSize: '12px',
+              fontFamily: 'var(--font-mono)',
+              marginBottom: '16px',
+              color: pingStatus.success ? '#047857' : '#b91c1c',
+            }}
+          >
+            {pingStatus.success ? '● ' : '▲ '}
+            {pingStatus.message}
+          </div>
+        )}
+        {!pingStatus.message && <div style={{ marginBottom: '16px' }} />}
 
         <div className="eyebrow">PUBLIC TEAM REST ENDPOINTS</div>
         <ul

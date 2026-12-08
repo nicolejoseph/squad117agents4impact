@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ApiDrawerModal } from './components/ApiDrawerModal';
 import { CaptureView } from './components/CaptureView';
 import { CaseBriefView } from './components/CaseBriefView';
@@ -13,21 +13,21 @@ type OutputTab = 'BRIEF' | 'PRINTOUT';
 const DEFAULT_PRESETS: IntakePreset[] = [
   {
     id: 'bronx-corroborated',
-    title: 'Heat / mold + Monday court',
-    subtitle: 'E 149 St · corroborated on 100-block',
+    title: 'Heat / leak + Monday court',
+    subtitle: '1600 Block Metropolitan Ave · corroborated',
     borough: 'Bronx',
     expected_status: 'CORROBORATED',
     notes:
-      'Monday 9:30 AM nonpayment hearing, Bronx Housing Court. Tenant on E 149 St, 2500 block. Radiators cold since Thursday — super said boiler is being looked at. Water stain on bedroom ceiling from upstairs leak. Exposed wires in hallway just outside the unit. Two kids under 10. Spanish-speaking household, interpreter present. No prior HP action.',
+      'Monday 9:30 AM nonpayment hearing, Bronx Housing Court. Tenant on 1600 Block Metropolitan Ave in the Bronx. Radiators cold since Thursday — super said boiler is being looked at. Water stain on bedroom ceiling from upstairs leak and mold forming near window. Two kids under 10. Spanish-speaking household, interpreter present. No prior HP action.',
   },
   {
-    id: 'brooklyn-silent',
+    id: 'bronx-silent',
     title: 'Silent block · severe mold',
-    subtitle: '0 open 311s on block · fallback path',
-    borough: 'Brooklyn',
+    subtitle: 'Bronx tract 36005019700 · fallback path',
+    borough: 'Bronx',
     expected_status: 'SILENT_BLOCK_FALLBACK',
     notes:
-      'Friday Dec 22 at 10:00 AM nonpayment hearing, Brooklyn Housing Court. Tenant on Hendrix St, 400 block in Brooklyn. Severe mold across bathroom ceiling and bedroom wall, damp drywall, two months rent arrears. Family of four, household below 50% AMI. No prior 311 complaint filed on the block for fear of retaliation.',
+      'Friday 10:00 AM nonpayment hearing, Bronx Housing Court. Tenant in Bronx tract 36005019700. Severe mold across bathroom ceiling and bedroom wall, damp drywall, two months rent arrears. Family of four, household below 50% AMI. No open 311 complaint on the block — prior building complaint was closed earlier this year.',
   },
 ];
 
@@ -42,6 +42,12 @@ export const App: React.FC = () => {
   const [selectedPresetId, setSelectedPresetId] = useState<string | undefined>(
     DEFAULT_PRESETS[0].id
   );
+  const hasEditedNotesRef = useRef<boolean>(false);
+  const selectedPresetIdRef = useRef<string | undefined>(DEFAULT_PRESETS[0].id);
+
+  useEffect(() => {
+    selectedPresetIdRef.current = selectedPresetId;
+  }, [selectedPresetId]);
 
   const [analysis, setAnalysis] = useState<IntakeAnalysisResponse | null>(null);
   const [isAnalyzing, setIsAnalyzing] = useState<boolean>(false);
@@ -63,6 +69,13 @@ export const App: React.FC = () => {
       .then((json) => {
         if (Array.isArray(json.presets) && json.presets.length > 0) {
           setPresets(json.presets);
+          if (
+            selectedPresetIdRef.current === DEFAULT_PRESETS[0].id &&
+            !hasEditedNotesRef.current
+          ) {
+            setNotes(json.presets[0].notes);
+            setSelectedPresetId(json.presets[0].id);
+          }
         }
       })
       .catch(() => {
@@ -84,6 +97,7 @@ export const App: React.FC = () => {
   };
 
   const runAnalysis = async (customNotes: string, presetId?: string) => {
+    hasEditedNotesRef.current = true;
     setIsAnalyzing(true);
     setErrorMsg(null);
     try {
@@ -170,6 +184,19 @@ export const App: React.FC = () => {
               <span className="case-badge-mono">{analysis.case_id}</span>
             </div>
             <div className="top-nav-right">
+              <span
+                className={`source-mode-pill ${
+                  analysis.source_mode === 'LIVE_ADK_AGENT' ? 'live' : 'demo'
+                }`}
+              >
+                <span
+                  className={`status-dot ${
+                    analysis.source_mode === 'LIVE_ADK_AGENT' ? 'emerald' : 'neutral'
+                  }`}
+                  aria-hidden="true"
+                />
+                {analysis.source_mode === 'LIVE_ADK_AGENT' ? 'Live ADK Agent' : 'Demo Engine'}
+              </span>
               {activeTab === 'BRIEF' && <span>Analyzed in {analysis.analyzed_seconds}s</span>}
               <button type="button" className="equity-link-btn" onClick={openEquityAudit}>
                 Equity audit
@@ -207,6 +234,7 @@ export const App: React.FC = () => {
           isAnalyzing={isAnalyzing}
           errorMsg={errorMsg}
           onChangeNotes={(next, presetId) => {
+            hasEditedNotesRef.current = true;
             setNotes(next);
             setSelectedPresetId(presetId);
           }}
