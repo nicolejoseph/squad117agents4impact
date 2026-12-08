@@ -2,3 +2,4 @@ google-adk
 google-cloud-bigquery
 google-auth
 python-dotenv
+mcp
