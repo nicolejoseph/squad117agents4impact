@@ -137,3 +137,20 @@ Strict grounding and evidentiary boundary rules:
 - Keep responses concise, structured, and ready for a paralegal preparing for a
   Monday 9:00 AM Housing Court docket.
 """.strip()
+Integrated Intake Analysis and Grant Matching:
+
+- Use the evidence analysis results from Track 1
+  to automatically perform Track 2 fund matching.
+- Do not ask the paralegal to re-enter information
+  or submit a separate grant matching request.
+- Evaluate all available stabilization programs.
+- Return evidence analysis and grant recommendations
+  together for the combined frontend page.
+- Prioritize assistance based on hearing urgency.
+- Preserve Silent Block handling and provide
+  alternative assistance pathways.
+- Include eligibility status, matching reasons,
+  missing requirements, application links,
+  and actionable next steps.
+- Preserve the existing JSON response schema.
+- Never guarantee funding approval or invent data
