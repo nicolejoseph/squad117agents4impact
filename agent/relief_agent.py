@@ -6,6 +6,7 @@ import os
 
 from google.adk.agents import LlmAgent
 
+from .critic_agent import build_critic_agent
 from .prompts import RELIEF_AGENT_INSTRUCTION
 from .tools.mcp_tools import get_bigquery_mcp_toolset
 from .tools.relief_tools import match_stabilization_funds
@@ -28,4 +29,5 @@ relief_agent = LlmAgent(
         match_stabilization_funds,
         get_bigquery_mcp_toolset(),
     ],
+    sub_agents=[build_critic_agent()],
 )

@@ -1,4 +1,14 @@
-"""ADK entry point exposing the root Orchestrator agent (`root_agent`)."""
+"""ADK entry point exposing the root Orchestrator agent (`root_agent`).
+
+Graph architecture:
+  housing_orchestrator
+    ├── evidence_agent ──► critic_agent
+    └── relief_agent   ──► critic_agent
+
+`housing_orchestrator` NEVER connects directly to `critic_agent` on first pass;
+`critic_agent` only runs after `evidence_agent` or `relief_agent` has generated
+its response.
+"""
 
 from __future__ import annotations
 
@@ -14,35 +24,22 @@ from google.adk.agents import BaseAgent, LlmAgent
 
 from .evidence_agent import evidence_agent
 from .prompts import ORCHESTRATOR_INSTRUCTION
+from .relief_agent import relief_agent
 
 ORCHESTRATOR_MODEL = os.getenv(
     "ADK_ORCHESTRATOR_MODEL",
-    os.getenv("ADK_MODEL", "gemini-2.5-flash"),
+    os.getenv("ADK_MODEL", "gemini-3.8-flash"),
 )
 
 
 def _build_sub_agents() -> list[BaseAgent]:
-    """Register all available specialist sub-agents so the ADK graph shows
-    the full hierarchy (orchestrator -> specialist agents -> their tools)."""
-    sub_agents: list[BaseAgent] = [evidence_agent]
+    """Register Track 1 and Track 2 specialist sub-agents under the orchestrator.
 
-    # Automatically attach Track 2 relief_agent once implemented in agent/relief_agent.py
-    try:
-        from .relief_agent import relief_agent  # type: ignore[attr-defined]
-
-        sub_agents.append(relief_agent)
-    except (ImportError, AttributeError):
-        pass
-
-    # Automatically attach critic_agent once implemented in agent/critic_agent.py
-    try:
-        from .critic_agent import critic_agent  # type: ignore[attr-defined]
-
-        sub_agents.append(critic_agent)
-    except (ImportError, AttributeError):
-        pass
-
-    return sub_agents
+    Note: `critic_agent` is intentionally attached downstream of `evidence_agent`
+    and `relief_agent` (not directly on `housing_orchestrator`) so the orchestrator
+    never routes to `critic_agent` on the first pass.
+    """
+    return [evidence_agent, relief_agent]
 
 
 orchestrator_agent = LlmAgent(
@@ -51,8 +48,8 @@ orchestrator_agent = LlmAgent(
     description=(
         "Root orchestrator for the Affordable Housing Stability & Eviction "
         "Prevention Navigator. Classifies incoming user queries and routes "
-        "them across Track 1 (evidence_agent), Track 2 (relief_agent), and "
-        "groundedness verification (critic_agent)."
+        "them on first pass strictly to Track 1 (`evidence_agent`) or Track 2 "
+        "(`relief_agent`)."
     ),
     instruction=ORCHESTRATOR_INSTRUCTION,
     sub_agents=_build_sub_agents(),
