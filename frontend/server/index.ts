@@ -39,6 +39,63 @@ const GCP_REGION = process.env.GOOGLE_CLOUD_REGION?.trim() || 'us-central1';
 // Optional ADK Agent Backend URL — set via env var AGENT_BACKEND_URL when linking an external HTTP ADK Agent
 const DEFAULT_AGENT_URL = process.env.AGENT_BACKEND_URL?.trim() || '';
 
+// --- In-Memory Staff Session & Audit Trail ---
+export interface StaffAuditEntry {
+  audit_id: string;
+  timestamp: string;
+  staff_id: string;
+  action: 'ANALYZE' | 'FOLLOWUP' | 'RESET';
+  case_id?: string;
+  borough?: string;
+  case_status?: string;
+  question_preview?: string;
+  tools_called: string[];
+  tables_queried: string[];
+  source_mode: string;
+}
+
+export interface StaffSessionState {
+  staff_id: string;
+  last_active: string;
+  active_case: IntakeAnalysisResponse | null;
+  history: Array<{ question: string; answer: string; timestamp: string }>;
+  intake_count: number;
+}
+
+const STAFF_SESSIONS = new Map<string, StaffSessionState>();
+const AUDIT_TRAIL: StaffAuditEntry[] = [];
+const MAX_AUDIT_LOGS = 1000;
+
+function logAudit(entry: Omit<StaffAuditEntry, 'audit_id' | 'timestamp'>) {
+  const fullEntry: StaffAuditEntry = {
+    audit_id: `aud_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    timestamp: new Date().toISOString(),
+    ...entry,
+  };
+  AUDIT_TRAIL.unshift(fullEntry);
+  if (AUDIT_TRAIL.length > MAX_AUDIT_LOGS) {
+    AUDIT_TRAIL.pop();
+  }
+}
+
+function getOrCreateStaffSession(rawStaffId?: string): StaffSessionState {
+  const staff_id = (rawStaffId && rawStaffId.trim()) || 'intake-paralegal-default';
+  const existing = STAFF_SESSIONS.get(staff_id);
+  if (existing) {
+    existing.last_active = new Date().toISOString();
+    return existing;
+  }
+  const created: StaffSessionState = {
+    staff_id,
+    last_active: new Date().toISOString(),
+    active_case: null,
+    history: [],
+    intake_count: 0,
+  };
+  STAFF_SESSIONS.set(staff_id, created);
+  return created;
+}
+
 /**
  * Validates that a runtime agent_url_override is safe for server-side proxy calls
  * (blocks metadata endpoints, link-local, and non-HTTP schemes on public Cloud Run).
@@ -211,13 +268,16 @@ app.get('/api/presets', (_req, res) => {
  * Automatically forwards to AGENT_BACKEND_URL (or request agent_url_override) when configured.
  */
 app.post('/api/intake/analyze', async (req, res) => {
-  const { notes, preset_id, agent_url_override } = req.body ?? {};
+  const { notes, preset_id, agent_url_override, staff_id } = req.body ?? {};
   if (!notes || typeof notes !== 'string' || !notes.trim()) {
     res.status(400).json({
       error: 'Missing required field "notes" (string). Do not include tenant names or apartment numbers.',
     });
     return;
   }
+
+  const staffSession = getOrCreateStaffSession(staff_id);
+  const sessionUserKey = `staff_${staffSession.staff_id.toLowerCase().replace(/[^a-z0-9_-]/g, '_')}`;
 
   const targetAgentUrl =
     (typeof agent_url_override === 'string' && agent_url_override.trim()) || DEFAULT_AGENT_URL;
@@ -235,13 +295,25 @@ app.post('/api/intake/analyze', async (req, res) => {
       const upstreamRes = await fetch(upstreamUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ notes, preset_id }),
+        body: JSON.stringify({ notes, preset_id, user_id: sessionUserKey }),
         signal: AbortSignal.timeout(60000),
       });
       if (!upstreamRes.ok) {
         throw new Error(`Upstream ADK agent returned HTTP ${upstreamRes.status}`);
       }
-      const upstreamJson = await upstreamRes.json();
+      const upstreamJson = (await upstreamRes.json()) as IntakeAnalysisResponse;
+      staffSession.active_case = upstreamJson;
+      staffSession.intake_count += 1;
+      logAudit({
+        staff_id: staffSession.staff_id,
+        action: 'ANALYZE',
+        case_id: upstreamJson.case_id,
+        borough: upstreamJson.tract_context?.borough,
+        case_status: upstreamJson.case_status,
+        tools_called: upstreamJson.tools_called || [],
+        tables_queried: upstreamJson.tables_queried || [],
+        source_mode: 'LIVE_ADK_AGENT',
+      });
       res.json({
         ...upstreamJson,
         source_mode: 'LIVE_ADK_AGENT',
@@ -263,7 +335,7 @@ app.post('/api/intake/analyze', async (req, res) => {
     try {
       const vertexResult = await queryReasoningEngine(
         notes,
-        `intake_${Date.now()}`,
+        sessionUserKey,
         REASONING_ENGINE_ID,
         GCP_PROJECT_ID,
         GCP_REGION
@@ -280,6 +352,18 @@ app.post('/api/intake/analyze', async (req, res) => {
           tools_called: vertexResult.tools_called,
           evidentiary_boundary: `${demoResult.evidentiary_boundary} Multi-agent habitability corroboration queried via Vertex AI Reasoning Engine (id: ${REASONING_ENGINE_ID}, housing_orchestrator -> evidence_agent -> BigQuery vector index over complaints_embedded).`,
         };
+        staffSession.active_case = combined;
+        staffSession.intake_count += 1;
+        logAudit({
+          staff_id: staffSession.staff_id,
+          action: 'ANALYZE',
+          case_id: combined.case_id,
+          borough: combined.tract_context?.borough,
+          case_status: combined.case_status,
+          tools_called: combined.tools_called || [],
+          tables_queried: combined.tables_queried || [],
+          source_mode: 'LIVE_VERTEX_AGENT_ENGINE',
+        });
         res.json(combined);
         return;
       } else {
@@ -290,6 +374,18 @@ app.post('/api/intake/analyze', async (req, res) => {
     }
   }
 
+  staffSession.active_case = demoResult;
+  staffSession.intake_count += 1;
+  logAudit({
+    staff_id: staffSession.staff_id,
+    action: 'ANALYZE',
+    case_id: demoResult.case_id,
+    borough: demoResult.tract_context?.borough,
+    case_status: demoResult.case_status,
+    tools_called: demoResult.tools_called || [],
+    tables_queried: demoResult.tables_queried || [],
+    source_mode: demoResult.source_mode || 'DEMO_ENGINE',
+  });
   res.json(demoResult);
 });
 
@@ -298,7 +394,7 @@ app.post('/api/intake/analyze', async (req, res) => {
  * Multi-turn contextual follow-up endpoint (Story 3 / ADK session equivalent).
  */
 app.post('/api/intake/followup', async (req, res) => {
-  const { question, case_data, case_id, history, agent_url_override } = req.body ?? {};
+  const { question, case_data, case_id, history, agent_url_override, staff_id } = req.body ?? {};
   if (!question || typeof question !== 'string' || !question.trim()) {
     res.status(400).json({ error: 'Missing required field "question".' });
     return;
@@ -318,6 +414,9 @@ app.post('/api/intake/followup', async (req, res) => {
     return;
   }
 
+  const staffSession = getOrCreateStaffSession(staff_id);
+  const sessionUserKey = `staff_${staffSession.staff_id.toLowerCase().replace(/[^a-z0-9_-]/g, '_')}`;
+
   const targetAgentUrl =
     (typeof agent_url_override === 'string' && agent_url_override.trim()) || DEFAULT_AGENT_URL;
 
@@ -334,13 +433,29 @@ app.post('/api/intake/followup', async (req, res) => {
       const upstreamRes = await fetch(upstreamUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ case_id, question, case_data, history }),
+        body: JSON.stringify({ case_id, question, case_data, history, user_id: sessionUserKey }),
         signal: AbortSignal.timeout(60000),
       });
       if (!upstreamRes.ok) {
         throw new Error(`Upstream ADK agent returned HTTP ${upstreamRes.status}`);
       }
-      const upstreamJson = await upstreamRes.json();
+      const upstreamJson = (await upstreamRes.json()) as any;
+      staffSession.history.push({
+        question,
+        answer: upstreamJson.answer || '',
+        timestamp: new Date().toISOString(),
+      });
+      logAudit({
+        staff_id: staffSession.staff_id,
+        action: 'FOLLOWUP',
+        case_id: case_id || case_data.case_id,
+        borough: case_data.tract_context?.borough,
+        case_status: case_data.case_status,
+        question_preview: question.slice(0, 100),
+        tools_called: [],
+        tables_queried: [],
+        source_mode: 'LIVE_ADK_AGENT',
+      });
       res.json({
         ...upstreamJson,
         source_mode: 'LIVE_ADK_AGENT',
@@ -372,13 +487,29 @@ Instructions: Analyze this housing inquiry using available tools if needed. Prov
 
       const vertexResult = await queryReasoningEngine(
         contextPrompt,
-        case_id || `followup_${Date.now()}`,
+        sessionUserKey,
         REASONING_ENGINE_ID,
         GCP_PROJECT_ID,
         GCP_REGION
       );
 
       if (vertexResult.ok && vertexResult.agent_summary) {
+        staffSession.history.push({
+          question,
+          answer: vertexResult.agent_summary,
+          timestamp: new Date().toISOString(),
+        });
+        logAudit({
+          staff_id: staffSession.staff_id,
+          action: 'FOLLOWUP',
+          case_id: case_id || case_data.case_id,
+          borough: case_data.tract_context?.borough,
+          case_status: case_data.case_status,
+          question_preview: question.slice(0, 100),
+          tools_called: vertexResult.tools_called || [],
+          tables_queried: vertexResult.tables_queried || [],
+          source_mode: 'LIVE_VERTEX_AGENT_ENGINE',
+        });
         res.json({
           answer: vertexResult.agent_summary,
           rule_trace: `Resolved via Vertex AI Reasoning Engine ${REASONING_ENGINE_ID} (Gemini 2.5 Flash + BigQuery vector search). Specialist tools: ${vertexResult.tools_called.join(', ') || 'orchestrator direct'}.`,
@@ -400,6 +531,22 @@ Instructions: Analyze this housing inquiry using available tools if needed. Prov
     case_data,
     history,
   });
+  staffSession.history.push({
+    question,
+    answer: reply.answer || '',
+    timestamp: new Date().toISOString(),
+  });
+  logAudit({
+    staff_id: staffSession.staff_id,
+    action: 'FOLLOWUP',
+    case_id: case_id || case_data.case_id,
+    borough: case_data.tract_context?.borough,
+    case_status: case_data.case_status,
+    question_preview: question.slice(0, 100),
+    tools_called: [],
+    tables_queried: [],
+    source_mode: reply.source_mode || 'DEMO_ENGINE',
+  });
   res.json(reply);
 });
 
@@ -410,6 +557,54 @@ Instructions: Analyze this housing inquiry using available tools if needed. Prov
  */
 app.get('/api/equity-audit', (_req, res) => {
   res.json(EQUITY_AUDIT_DATA);
+});
+
+/**
+ * GET /api/staff/session
+ * Retrieves current in-memory staff session state (for browser reloads & multi-turn persistence).
+ */
+app.get('/api/staff/session', (req, res) => {
+  const staff_id = typeof req.query.staff_id === 'string' ? req.query.staff_id.trim() : '';
+  const session = getOrCreateStaffSession(staff_id);
+  res.json({
+    ok: true,
+    session,
+  });
+});
+
+/**
+ * POST /api/staff/session/reset
+ * Resets the active session for a staff member (for new intakes).
+ */
+app.post('/api/staff/session/reset', (req, res) => {
+  const { staff_id } = req.body ?? {};
+  const session = getOrCreateStaffSession(staff_id);
+  session.active_case = null;
+  session.history = [];
+  logAudit({
+    staff_id: session.staff_id,
+    action: 'RESET',
+    tools_called: [],
+    tables_queried: [],
+    source_mode: 'LOCAL_SESSION',
+  });
+  res.json({ ok: true, session });
+});
+
+/**
+ * GET /api/staff/audit-trail
+ * Returns the chronological audit trail of all staff intake & agent queries.
+ */
+app.get('/api/staff/audit-trail', (req, res) => {
+  const staff_id = typeof req.query.staff_id === 'string' ? req.query.staff_id.trim() : '';
+  const filtered = staff_id
+    ? AUDIT_TRAIL.filter((e) => e.staff_id.toLowerCase() === staff_id.toLowerCase())
+    : AUDIT_TRAIL;
+  res.json({
+    total_events: filtered.length,
+    staff_id: staff_id || 'ALL_STAFF',
+    events: filtered,
+  });
 });
 
 /**

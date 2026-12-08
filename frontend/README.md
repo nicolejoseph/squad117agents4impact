@@ -33,6 +33,9 @@ Production-ready 2-state Legal-Aid Intake UI + Demo/Proxy Web Services implement
 | `/api/intake/analyze` | `POST` | Runs PII scrubbing, street/date normalization, 311 corroboration, and fund matching (`60s` ADK proxy timeout; returns Shared JSON Contract) |
 | `/api/intake/followup` | `POST` | Contextual multi-turn follow-up Q&A with deterministic rule traces (`60s` ADK proxy timeout) |
 | `/api/equity-audit` | `GET` | Post-output isolated Equity Audit dataset (`81,251` skipped households across `130`/`168` silent tracts) |
+| `/api/staff/session` | `GET` | Retrieves in-memory session state & active case for a `?staff_id=...` (restores state on page reload) |
+| `/api/staff/session/reset` | `POST` | Resets active case for a `staff_id` when starting a new intake |
+| `/api/staff/audit-trail` | `GET` | Returns chronological audit log of intake analyses & follow-ups (`?staff_id=...`) |
 | `/api/data/311` | `GET` | Inspectable NYC 100-block 311 records + `DECOY-NEWY-*` traps (`?borough=Bronx`, `?street=metropolitan`) |
 | `/api/data/funds` | `GET` | NYC stabilization & rental-relief bulletins (`BUL-NY-01`..`04`) |
 | `/api/data/statutes` | `GET` | NYC statutory defenses (Spiegel Law `NY SSL § 143-b & MDL § 302-a`, `RPL § 235-b`, NYC HMC) |

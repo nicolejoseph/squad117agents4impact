@@ -9,6 +9,7 @@ interface CaseBriefViewProps {
   data: IntakeAnalysisResponse;
   agentUrlOverride: string;
   onSwitchToSpanishPrintout: () => void;
+  staffId?: string;
 }
 
 async function copyTextReliable(text: string): Promise<boolean> {
@@ -42,6 +43,7 @@ export const CaseBriefView: React.FC<CaseBriefViewProps> = ({
   data,
   agentUrlOverride,
   onSwitchToSpanishPrintout,
+  staffId,
 }) => {
   const isCorroborated = data.case_status === 'CORROBORATED';
   const [showAllSetAside, setShowAllSetAside] = useState(false);
@@ -143,6 +145,7 @@ export const CaseBriefView: React.FC<CaseBriefViewProps> = ({
           case_data: data,
           history: nextHistory,
           agent_url_override: agentUrlOverride || undefined,
+          staff_id: staffId,
         }),
       });
       if (!res.ok) {

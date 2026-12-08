@@ -55,6 +55,13 @@ export const App: React.FC = () => {
   const [shiftCasesCount, setShiftCasesCount] = useState<number>(11);
 
   const [isApiModalOpen, setIsApiModalOpen] = useState<boolean>(false);
+  const [staffId, setStaffId] = useState<string>(() => {
+    try {
+      return window.localStorage.getItem('rtc_staff_id') || 'legal-aid-117';
+    } catch {
+      return 'legal-aid-117';
+    }
+  });
   const [agentUrlOverride, setAgentUrlOverride] = useState<string>(() => {
     try {
       return window.localStorage.getItem('rtc_agent_url_override') || '';
@@ -63,7 +70,33 @@ export const App: React.FC = () => {
     }
   });
 
+  const handleStaffIdChange = (nextStaffId: string) => {
+    const cleaned = nextStaffId.trim() || 'legal-aid-117';
+    setStaffId(cleaned);
+    try {
+      window.localStorage.setItem('rtc_staff_id', cleaned);
+    } catch {
+      // ignore storage error
+    }
+  };
+
   useEffect(() => {
+    // Attempt to restore last active session for this staff member upon refresh
+    if (staffId) {
+      fetch(`/api/staff/session?staff_id=${encodeURIComponent(staffId)}`)
+        .then((r) => r.json())
+        .then((json) => {
+          if (json?.ok && json.session?.active_case) {
+            const restored = normalizeAnalysisResponse(json.session.active_case);
+            setAnalysis(restored);
+            setScreen('OUTPUT');
+          }
+        })
+        .catch(() => {
+          // ignore session restore errors
+        });
+    }
+
     fetch('/api/presets')
       .then((r) => r.json())
       .then((json) => {
@@ -81,7 +114,7 @@ export const App: React.FC = () => {
       .catch(() => {
         // fallback to DEFAULT_PRESETS
       });
-  }, []);
+  }, [staffId]);
 
   const handleSaveAgentUrl = (nextUrl: string) => {
     setAgentUrlOverride(nextUrl);
@@ -96,6 +129,16 @@ export const App: React.FC = () => {
     }
   };
 
+  const handleNewIntake = () => {
+    fetch('/api/staff/session/reset', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ staff_id: staffId }),
+    }).catch(() => {});
+    setAnalysis(null);
+    setScreen('CAPTURE');
+  };
+
   const runAnalysis = async (customNotes: string, presetId?: string) => {
     hasEditedNotesRef.current = true;
     setIsAnalyzing(true);
@@ -108,6 +151,7 @@ export const App: React.FC = () => {
           notes: customNotes,
           preset_id: presetId,
           agent_url_override: agentUrlOverride || undefined,
+          staff_id: staffId,
         }),
       });
       const json = await res.json();
@@ -160,6 +204,17 @@ export const App: React.FC = () => {
               <span className="brand-meta">v0.4 · nyc</span>
             </div>
             <div className="top-nav-right">
+              <div className="staff-badge" title="Paralegal/Staff ID tracked in session and audit trail">
+                <span className="staff-badge-label">Staff</span>
+                <input
+                  type="text"
+                  className="staff-badge-input"
+                  value={staffId}
+                  onChange={(e) => handleStaffIdChange(e.target.value)}
+                  placeholder="e.g. legal-aid-117"
+                  aria-label="Staff ID"
+                />
+              </div>
               <span>Shift · {shiftCasesCount} cases · 4 awaiting attorney</span>
               <button type="button" className="equity-link-btn" onClick={openEquityAudit}>
                 Equity audit
@@ -174,7 +229,7 @@ export const App: React.FC = () => {
               <button
                 type="button"
                 className="nav-back-btn"
-                onClick={() => setScreen('CAPTURE')}
+                onClick={handleNewIntake}
               >
                 ← New intake
               </button>
@@ -184,6 +239,17 @@ export const App: React.FC = () => {
               <span className="case-badge-mono">{analysis.case_id}</span>
             </div>
             <div className="top-nav-right">
+              <div className="staff-badge" title="Paralegal/Staff ID tracked in session and audit trail">
+                <span className="staff-badge-label">Staff</span>
+                <input
+                  type="text"
+                  className="staff-badge-input"
+                  value={staffId}
+                  onChange={(e) => handleStaffIdChange(e.target.value)}
+                  placeholder="e.g. legal-aid-117"
+                  aria-label="Staff ID"
+                />
+              </div>
               <span
                 className={`source-mode-pill ${
                   analysis.source_mode === 'LIVE_VERTEX_AGENT_ENGINE'
@@ -309,6 +375,7 @@ export const App: React.FC = () => {
             <CaseBriefView
               data={analysis}
               agentUrlOverride={agentUrlOverride}
+              staffId={staffId}
               onSwitchToSpanishPrintout={() => {
                 setPrintoutLang('ES');
                 setActiveTab('PRINTOUT');
