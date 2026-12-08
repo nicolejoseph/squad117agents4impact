@@ -47,6 +47,12 @@ You can connect your live ADK Agent without modifying UI code:
 1. **Environment Variable (Cloud Run / Production):** Set `AGENT_BACKEND_URL=https://<your-adk-agent>.run.app` on the Cloud Run service. `/api/intake/analyze` and `/api/intake/followup` forward to `<AGENT_BACKEND_URL>/analyze` and `<AGENT_BACKEND_URL>/followup` with a **`60s` upstream timeout** for Gemini + BigQuery MCP + `VECTOR_SEARCH` turns, while `src/utils/normalizeContract.ts` automatically normalizes both strict Section 6 JSON and raw `DATA_LANE_HANDOFF.md` SQL column aliases.
 2. **Browser UI Override + 1-Click Ping:** Click **`API & Agent Link`** in the footer on the Intake screen, paste your ADK Agent URL, and use the built-in connection check (`GET /api/agent-ping?url=...`) to verify live connectivity before running an intake.
 
+## Live Deployment & Cloud Run Service
+
+- **Live URL:** [https://rtc-stabilization-navigator-1010117218695.us-central1.run.app](https://rtc-stabilization-navigator-1010117218695.us-central1.run.app)
+- **GCP Region:** `us-central1`
+- **Frontend Lead / Author:** Vidur Khanna ([@khannavidur](https://github.com/khannavidur) · `khannavidur93@gmail.com`)
+
 ## Local Development
 
 ```bash
