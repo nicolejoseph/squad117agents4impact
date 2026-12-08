@@ -263,14 +263,16 @@ app.post('/api/intake/analyze', async (req, res) => {
   // If live Vertex AI Reasoning Engine is configured (default), execute multi-agent habitability query
   if (REASONING_ENGINE_ID) {
     try {
+      const inferredBorough = demoResult.borough || 'Bronx';
       const promptToAgent = `Tenant intake crisis report:
-Tenant Full Name: ${tenant_name || 'Not provided'}
-Subject Premises Address: ${tenant_address || 'Not provided'}
+Borough: ${inferredBorough}
+Subject Premises Address: ${tenant_address || demoResult.block_label}
+Tenant Full Name: ${tenant_name || 'Tenant Respondent'}
 Intake Notes:
 ${notes}
 
 Instructions for agents:
-1. Search and corroborate active open residential 311 housing habitability complaints for this NYC block/borough using BigQuery semantic vector search (AI.EMBED + VECTOR_SEARCH).
+1. Search active open residential 311 housing habitability complaints for this crisis using search_habitability_evidence with location="${inferredBorough}" and BigQuery semantic vector search (AI.EMBED + VECTOR_SEARCH).
 2. Filter out non-residential decoys (DECOY-*), commercial properties, and closed/abated complaints.
 3. Evaluate NYC emergency rental stabilization programs based on whether active residential 311 habitability evidence is corroborated.`;
 
