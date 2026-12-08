@@ -3,11 +3,12 @@ import { ApiDrawerModal } from './components/ApiDrawerModal';
 import { CaptureView } from './components/CaptureView';
 import { CaseBriefView } from './components/CaseBriefView';
 import { EquityAuditView } from './components/EquityAuditView';
+import { LoginView } from './components/LoginView';
 import { TenantPrintoutView } from './components/TenantPrintoutView';
 import type { IntakeAnalysisResponse, IntakePreset } from './types/contract';
 import { normalizeAnalysisResponse } from './utils/normalizeContract';
 
-type ScreenMode = 'CAPTURE' | 'OUTPUT' | 'EQUITY_AUDIT';
+type ScreenMode = 'LOGIN' | 'CAPTURE' | 'OUTPUT' | 'EQUITY_AUDIT';
 type OutputTab = 'BRIEF' | 'PRINTOUT';
 
 const DEFAULT_PRESETS: IntakePreset[] = [
@@ -32,7 +33,14 @@ const DEFAULT_PRESETS: IntakePreset[] = [
 ];
 
 export const App: React.FC = () => {
-  const [screen, setScreen] = useState<ScreenMode>('CAPTURE');
+  const [screen, setScreen] = useState<ScreenMode>(() => {
+    try {
+      const isSessionActive = window.sessionStorage.getItem('rtc_logged_in');
+      return isSessionActive ? 'CAPTURE' : 'LOGIN';
+    } catch {
+      return 'LOGIN';
+    }
+  });
   const [previousScreen, setPreviousScreen] = useState<'CAPTURE' | 'OUTPUT'>('CAPTURE');
   const [activeTab, setActiveTab] = useState<OutputTab>('BRIEF');
   const [printoutLang, setPrintoutLang] = useState<'EN' | 'ES'>('EN');
@@ -139,6 +147,39 @@ export const App: React.FC = () => {
     setScreen('CAPTURE');
   };
 
+  const handleLogin = (newStaffId: string) => {
+    handleStaffIdChange(newStaffId);
+    try {
+      window.sessionStorage.setItem('rtc_logged_in', 'true');
+    } catch {
+      // ignore
+    }
+    fetch(`/api/staff/session?staff_id=${encodeURIComponent(newStaffId)}`)
+      .then((r) => r.json())
+      .then((json) => {
+        if (json?.ok && json.session?.active_case) {
+          const restored = normalizeAnalysisResponse(json.session.active_case);
+          setAnalysis(restored);
+          setScreen('OUTPUT');
+        } else {
+          setAnalysis(null);
+          setScreen('CAPTURE');
+        }
+      })
+      .catch(() => {
+        setScreen('CAPTURE');
+      });
+  };
+
+  const handleLogout = () => {
+    try {
+      window.sessionStorage.removeItem('rtc_logged_in');
+    } catch {
+      // ignore
+    }
+    setScreen('LOGIN');
+  };
+
   const runAnalysis = async (customNotes: string, presetId?: string) => {
     hasEditedNotesRef.current = true;
     setIsAnalyzing(true);
@@ -197,6 +238,18 @@ export const App: React.FC = () => {
     <div className="app-shell">
       {/* Top Navigation Bar matching all 5 screens of UI Design PDF */}
       <header className="top-nav no-print">
+        {screen === 'LOGIN' && (
+          <>
+            <div className="brand-group">
+              <span className="brand-title">Stabilization Navigator</span>
+              <span className="brand-meta">v0.4 · nyc</span>
+            </div>
+            <div className="top-nav-right">
+              <span className="brand-meta">Advocate Portal</span>
+            </div>
+          </>
+        )}
+
         {screen === 'CAPTURE' && (
           <>
             <div className="brand-group">
@@ -204,16 +257,17 @@ export const App: React.FC = () => {
               <span className="brand-meta">v0.4 · nyc</span>
             </div>
             <div className="top-nav-right">
-              <div className="staff-badge" title="Paralegal/Staff ID tracked in session and audit trail">
+              <div className="staff-badge" title="Active advocate ID tracked in session & audit trail">
                 <span className="staff-badge-label">Staff</span>
-                <input
-                  type="text"
-                  className="staff-badge-input"
-                  value={staffId}
-                  onChange={(e) => handleStaffIdChange(e.target.value)}
-                  placeholder="e.g. legal-aid-117"
-                  aria-label="Staff ID"
-                />
+                <span className="staff-badge-name">{staffId}</span>
+                <button
+                  type="button"
+                  className="staff-switch-btn"
+                  onClick={handleLogout}
+                  title="Switch advocate or change badge ID"
+                >
+                  switch
+                </button>
               </div>
               <span>Shift · {shiftCasesCount} cases · 4 awaiting attorney</span>
               <button type="button" className="equity-link-btn" onClick={openEquityAudit}>
@@ -239,16 +293,17 @@ export const App: React.FC = () => {
               <span className="case-badge-mono">{analysis.case_id}</span>
             </div>
             <div className="top-nav-right">
-              <div className="staff-badge" title="Paralegal/Staff ID tracked in session and audit trail">
+              <div className="staff-badge" title="Active advocate ID tracked in session & audit trail">
                 <span className="staff-badge-label">Staff</span>
-                <input
-                  type="text"
-                  className="staff-badge-input"
-                  value={staffId}
-                  onChange={(e) => handleStaffIdChange(e.target.value)}
-                  placeholder="e.g. legal-aid-117"
-                  aria-label="Staff ID"
-                />
+                <span className="staff-badge-name">{staffId}</span>
+                <button
+                  type="button"
+                  className="staff-switch-btn"
+                  onClick={handleLogout}
+                  title="Switch advocate or change badge ID"
+                >
+                  switch
+                </button>
               </div>
               <span
                 className={`source-mode-pill ${
@@ -306,6 +361,14 @@ export const App: React.FC = () => {
           </>
         )}
       </header>
+
+      {/* Screen 0: Login */}
+      {screen === 'LOGIN' && (
+        <LoginView
+          currentStaffId={staffId}
+          onLogin={handleLogin}
+        />
+      )}
 
       {/* Screen 1: Capture */}
       {screen === 'CAPTURE' && (
