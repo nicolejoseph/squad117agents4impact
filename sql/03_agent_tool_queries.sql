@@ -1,6 +1,7 @@
 -- 03_agent_tool_queries.sql
 -- Parameterized queries for the agent's custom tools. Run each one separately.
 -- Parameters use BigQuery named parameters (@name). See data/DATA_LANE_GUIDE.md for a Python example.
+-- Each query starts with a '-- name:' line so code can load it by name, not by position.
 
 -- ---------------------------------------------------------------------------
 -- A) corroborate_intake_311: complaint search with exclusion reasons
@@ -8,6 +9,7 @@
 --    @tract_geoid STRING   11-character tract ID, or NULL for citywide search
 --    Only eligibility = 'ELIGIBLE' rows are evidence. EXCLUDED rows explain what was set aside.
 -- ---------------------------------------------------------------------------
+-- name: complaint_search
 SELECT
   base.request_id, base.block_address, base.census_tract_geoid,
   base.property_type, base.raw_complaint_type, base.inspection_status,
@@ -35,6 +37,7 @@ ORDER BY distance;
 --    @intake_text   STRING
 --    @has_open_case BOOL   TRUE if query A returned at least one ELIGIBLE row
 -- ---------------------------------------------------------------------------
+-- name: fund_match
 SELECT
   base.bulletin_id, base.program_name, base.administering_agency,
   base.requires_open_habitability_case, base.residential_tenants_only,
@@ -56,6 +59,7 @@ ORDER BY distance;
 -- C) Statute search
 --    @intake_text STRING
 -- ---------------------------------------------------------------------------
+-- name: statute_search
 SELECT
   base.statute_section_id, base.code_citation, base.ordinance_title,
   ROUND(distance, 4) AS cosine_distance, base.raw_statute_text
@@ -73,6 +77,7 @@ ORDER BY distance;
 -- D) Tract context
 --    @tract_geoid STRING
 -- ---------------------------------------------------------------------------
+-- name: tract_context
 SELECT *
 FROM `a4i_housing.v_tract_context`
 WHERE census_tract_geoid = @tract_geoid;

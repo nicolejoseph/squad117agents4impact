@@ -110,3 +110,35 @@ FROM VECTOR_SEARCH(
   query_column_to_search => 'query_vec', top_k => 20,
   options => '{"use_brute_force":true}')
 ORDER BY distance;
+
+-- V8. Same words, same number of results: keyword vs. vector on "no heat" / "mold".
+-- Removes the wording difference in V6. Both methods get the same terms and return 14 rows.
+-- Record the result here after running.
+WITH kw AS (
+  SELECT request_id, property_type, closed_date
+  FROM `a4i_housing.municipal_311_housing_complaints`
+  WHERE LOWER(complaint_narrative) LIKE '%no heat%' OR LOWER(complaint_narrative) LIKE '%mold%'
+),
+vs AS (
+  SELECT base.request_id, base.property_type, base.closed_date
+  FROM VECTOR_SEARCH(
+    TABLE `a4i_housing.complaints_embedded`, 'embedding',
+    (SELECT AI.EMBED('no heat, mold',
+       connection_id => 'us.a4i-vertex', endpoint => 'gemini-embedding-2').result AS query_vec),
+    query_column_to_search => 'query_vec', top_k => 14,
+    options => '{"use_brute_force":true}')
+)
+SELECT 'Keyword: no heat / mold' AS method, COUNT(1) AS returned,
+  COUNTIF(request_id LIKE 'DECOY-%') AS decoys_in_results,
+  COUNTIF(property_type = 'Residential' AND closed_date IS NULL) AS usable_evidence
+FROM kw
+UNION ALL
+SELECT 'Vector: same words, raw', COUNT(1),
+  COUNTIF(request_id LIKE 'DECOY-%'),
+  COUNTIF(property_type = 'Residential' AND closed_date IS NULL)
+FROM vs
+UNION ALL
+SELECT 'Vector: same words + our filter', COUNTIF(property_type = 'Residential' AND closed_date IS NULL),
+  COUNTIF(request_id LIKE 'DECOY-%' AND property_type = 'Residential' AND closed_date IS NULL),
+  COUNTIF(property_type = 'Residential' AND closed_date IS NULL)
+FROM vs;
