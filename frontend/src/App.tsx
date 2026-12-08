@@ -18,6 +18,8 @@ export const App: React.FC = () => {
   const [printoutLang, setPrintoutLang] = useState<'EN' | 'ES'>('EN');
 
   const [notes, setNotes] = useState<string>('');
+  const [tenantName, setTenantName] = useState<string>('');
+  const [tenantAddress, setTenantAddress] = useState<string>('');
   const hasEditedNotesRef = useRef<boolean>(false);
 
   const [analysis, setAnalysis] = useState<IntakeAnalysisResponse | null>(null);
@@ -59,6 +61,8 @@ export const App: React.FC = () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           notes: customNotes,
+          tenant_name: tenantName.trim() || undefined,
+          tenant_address: tenantAddress.trim() || undefined,
           agent_url_override: agentUrlOverride || undefined,
         }),
       });
@@ -67,7 +71,12 @@ export const App: React.FC = () => {
         throw new Error(json.error || `HTTP ${res.status}`);
       }
       const normalized = normalizeAnalysisResponse(json);
-      setAnalysis(normalized);
+      const preservedAnalysis: IntakeAnalysisResponse = {
+        ...normalized,
+        tenant_name: normalized.tenant_name || tenantName.trim() || undefined,
+        tenant_address: normalized.tenant_address || tenantAddress.trim() || undefined,
+      };
+      setAnalysis(preservedAnalysis);
       setActiveTab('BRIEF');
       setPrintoutLang('EN');
       setScreen('OUTPUT');
@@ -193,6 +202,10 @@ export const App: React.FC = () => {
           onAnalyze={() => runAnalysis(notes)}
           onOpenApiModal={() => setIsApiModalOpen(true)}
           hasCustomAgentUrl={Boolean(agentUrlOverride)}
+          tenantName={tenantName}
+          tenantAddress={tenantAddress}
+          onChangeTenantName={setTenantName}
+          onChangeTenantAddress={setTenantAddress}
         />
       )}
 

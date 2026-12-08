@@ -211,7 +211,7 @@ app.get('/api/presets', (_req, res) => {
  * Automatically forwards to AGENT_BACKEND_URL (or request agent_url_override) when configured.
  */
 app.post('/api/intake/analyze', async (req, res) => {
-  const { notes, preset_id, agent_url_override } = req.body ?? {};
+  const { notes, preset_id, agent_url_override, tenant_name, tenant_address } = req.body ?? {};
   if (!notes || typeof notes !== 'string' || !notes.trim()) {
     res.status(400).json({
       error: 'Missing required field "notes" (string). Do not include tenant names or apartment numbers.',
@@ -235,7 +235,7 @@ app.post('/api/intake/analyze', async (req, res) => {
       const upstreamRes = await fetch(upstreamUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ notes, preset_id }),
+        body: JSON.stringify({ notes, preset_id, tenant_name, tenant_address }),
         signal: AbortSignal.timeout(60000),
       });
       if (!upstreamRes.ok) {
@@ -244,6 +244,8 @@ app.post('/api/intake/analyze', async (req, res) => {
       const upstreamJson = await upstreamRes.json();
       res.json({
         ...upstreamJson,
+        tenant_name: typeof tenant_name === 'string' && tenant_name.trim() ? tenant_name.trim() : upstreamJson.tenant_name,
+        tenant_address: typeof tenant_address === 'string' && tenant_address.trim() ? tenant_address.trim() : upstreamJson.tenant_address,
         source_mode: 'LIVE_ADK_AGENT',
       });
       return;
@@ -256,13 +258,24 @@ app.post('/api/intake/analyze', async (req, res) => {
     }
   }
 
-  const demoResult = analyzeIntakeWithDemoEngine(notes, preset_id);
+  const demoResult = analyzeIntakeWithDemoEngine(notes, preset_id, tenant_name, tenant_address);
 
   // If live Vertex AI Reasoning Engine is configured (default), execute multi-agent habitability query
   if (REASONING_ENGINE_ID) {
     try {
+      const promptToAgent = `Tenant intake crisis report:
+Tenant Full Name: ${tenant_name || 'Not provided'}
+Subject Premises Address: ${tenant_address || 'Not provided'}
+Intake Notes:
+${notes}
+
+Instructions for agents:
+1. Search and corroborate active open residential 311 housing habitability complaints for this NYC block/borough using BigQuery semantic vector search (AI.EMBED + VECTOR_SEARCH).
+2. Filter out non-residential decoys (DECOY-*), commercial properties, and closed/abated complaints.
+3. Evaluate NYC emergency rental stabilization programs based on whether active residential 311 habitability evidence is corroborated.`;
+
       const vertexResult = await queryReasoningEngine(
-        notes,
+        promptToAgent,
         `intake_${Date.now()}`,
         REASONING_ENGINE_ID,
         GCP_PROJECT_ID,
@@ -270,15 +283,137 @@ app.post('/api/intake/analyze', async (req, res) => {
       );
 
       if (vertexResult.ok) {
+        let kept_311 = demoResult.kept_311;
+        let set_aside_311 = demoResult.set_aside_311;
+        let case_status = demoResult.case_status;
+        let funds = demoResult.funds;
+        let tenant_printout = demoResult.tenant_printout;
+        let tenant_printout_es = demoResult.tenant_printout_es;
+
+        // If the live Vertex AI agent returned real BigQuery tool matches/candidates, bind them dynamically
+        const hasToolOutcome =
+          vertexResult.corroborated_matches.length > 0 ||
+          vertexResult.excluded_candidates.length > 0 ||
+          vertexResult.tools_called.includes('search_habitability_evidence');
+
+        if (hasToolOutcome) {
+          if (vertexResult.corroborated_matches.length > 0) {
+            kept_311 = vertexResult.corroborated_matches.map((m: any) => ({
+              request_id: String(m.request_id || 'NYC-311'),
+              block_address: String(m.block_address || demoResult.block_label || 'NYC 100-block'),
+              complaint_type: String(m.raw_complaint_type || m.complaint_type || 'HPD Habitability violation'),
+              status: 'Open',
+              similarity:
+                typeof m.cosine_distance === 'number'
+                  ? Number(Math.max(0.75, Math.min(0.98, 1 - m.cosine_distance * 0.15)).toFixed(2))
+                  : typeof m.similarity === 'number'
+                  ? m.similarity
+                  : 0.91,
+              summary: String(
+                m.complaint_narrative ||
+                  m.summary ||
+                  m.raw_complaint_type ||
+                  'Open residential habitability complaint'
+              ),
+              age_label: m.age_label || 'Active open complaint',
+            }));
+            case_status = 'CORROBORATED';
+          } else {
+            kept_311 = [];
+            case_status = 'SILENT_BLOCK_FALLBACK';
+          }
+
+          if (vertexResult.excluded_candidates.length > 0) {
+            set_aside_311 = vertexResult.excluded_candidates.map((c: any) => ({
+              request_id: String(c.request_id || 'DECOY-311'),
+              block_address: String(c.block_address || 'NYC 100-block'),
+              complaint_type: c.property_type
+                ? `${c.property_type} property`
+                : c.raw_complaint_type || 'Excluded candidate',
+              summary: String(c.complaint_narrative || c.summary || c.exclusion_reason || 'Excluded candidate'),
+              similarity:
+                typeof c.cosine_distance === 'number'
+                  ? Number(Math.max(0.65, Math.min(0.85, 1 - c.cosine_distance * 0.2)).toFixed(2))
+                  : typeof c.similarity === 'number'
+                  ? c.similarity
+                  : 0.72,
+              reason: String(
+                c.exclusion_reason ||
+                  (c.property_type && c.property_type !== 'Residential'
+                    ? 'Commercial property'
+                    : 'Closed/abated or decoy record')
+              ),
+            }));
+          }
+
+          // Dynamically adjust fund statuses based on agent corroboration
+          funds = demoResult.funds.map((f) => {
+            if (f.requires_open_habitability_case) {
+              if (case_status === 'CORROBORATED') {
+                return {
+                  ...f,
+                  status: 'PRIMARY' as const,
+                  rationale: `Matched. requires_open_habitability_case = TRUE. Corroborated by ${kept_311.length} open residential 311 record(s) on ${demoResult.block_label} via Vertex AI BigQuery vector search.`,
+                };
+              } else {
+                return {
+                  ...f,
+                  status: 'INELIGIBLE_PENDING_311' as const,
+                  rationale: `Blocked pending 311 intake. requires_open_habitability_case = TRUE. 0 open residential 311 records corroborated on the 100-block by Vertex AI agent.`,
+                };
+              }
+            } else {
+              return {
+                ...f,
+                status: (case_status === 'CORROBORATED' ? 'FALLBACK' : 'PRIMARY') as any,
+              };
+            }
+          });
+
+          if (case_status === 'CORROBORATED') {
+            tenant_printout = {
+              ...tenant_printout,
+              silent_block_311_script: null,
+            };
+            if (tenant_printout_es) {
+              tenant_printout_es = {
+                ...tenant_printout_es,
+                silent_block_311_script: null,
+              };
+            }
+          }
+        }
+
+        let attorney_memo_draft = demoResult.attorney_memo_draft;
+        if (hasToolOutcome && kept_311.length > 0) {
+          const effectiveTenant = tenant_name?.trim() || 'Tenant';
+          const effectiveAddress = tenant_address?.trim() || demoResult.block_label;
+          const now = new Date();
+          const todayShort = `${String(now.getMonth() + 1).padStart(2, '0')}/${String(now.getDate()).padStart(2, '0')}`;
+          attorney_memo_draft = `Re. ${demoResult.hearing_short} nonpayment appearance, ${demoResult.borough} Housing Court. RTC case opened at intake, ${todayShort}.\n\n` +
+            `Posture. ${effectiveTenant} reports active residential habitability hazards at ${effectiveAddress}. BigQuery semantic vector search corroborated ${kept_311.length} open residential 311 violations: request IDs ${kept_311.map((k) => k.request_id).join(', ')}.\n\n` +
+            `Proposed defense. Habitability & rent-impairing defense under ${demoResult.statute.code_citation}; move for rent escrow under RPAPL § 755 pending inspection. Ask the court to order HPD emergency inspection of the unit — the 100-block corroboration supports probable cause.\n\n` +
+            `Relief parallel track. ${funds.find((f) => f.status === 'PRIMARY')?.program_name || 'Emergency Rental Assistance'} (primary, habitability condition corroborated).`;
+        }
+
         const combined: IntakeAnalysisResponse = {
           ...demoResult,
+          case_status,
+          kept_311,
+          set_aside_311,
+          funds,
+          tenant_printout,
+          tenant_printout_es,
+          attorney_memo_draft,
+          tenant_name: typeof tenant_name === 'string' && tenant_name.trim() ? tenant_name.trim() : undefined,
+          tenant_address: typeof tenant_address === 'string' && tenant_address.trim() ? tenant_address.trim() : undefined,
           source_mode: 'LIVE_VERTEX_AGENT_ENGINE',
           reasoning_engine_id: REASONING_ENGINE_ID,
           agent_trace: vertexResult.agent_trace,
           agent_summary: vertexResult.agent_summary,
           tables_queried: vertexResult.tables_queried,
           tools_called: vertexResult.tools_called,
-          evidentiary_boundary: `${demoResult.evidentiary_boundary} Multi-agent habitability corroboration queried via Vertex AI Reasoning Engine (id: ${REASONING_ENGINE_ID}, housing_orchestrator -> evidence_agent -> BigQuery vector index over complaints_embedded).`,
+          evidentiary_boundary: `${demoResult.evidentiary_boundary} Multi-agent habitability corroboration queried live via Vertex AI Reasoning Engine (id: ${REASONING_ENGINE_ID}, housing_orchestrator -> evidence_agent -> BigQuery vector index over complaints_embedded).`,
         };
         res.json(combined);
         return;
@@ -290,7 +425,11 @@ app.post('/api/intake/analyze', async (req, res) => {
     }
   }
 
-  res.json(demoResult);
+  res.json({
+    ...demoResult,
+    tenant_name: typeof tenant_name === 'string' && tenant_name.trim() ? tenant_name.trim() : undefined,
+    tenant_address: typeof tenant_address === 'string' && tenant_address.trim() ? tenant_address.trim() : undefined,
+  });
 });
 
 /**

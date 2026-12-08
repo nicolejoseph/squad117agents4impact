@@ -25,6 +25,11 @@ export const TenantPrintoutView: React.FC<TenantPrintoutViewProps> = ({
   };
 
   const handleEmailPacket = () => {
+    const tenantNameDisplay = data.tenant_name?.trim() || 'Anonymous Tenant';
+    const premisesDisplay = data.tenant_address?.trim() || data.block_label || 'NYC Housing Court';
+    const caseIdDisplay = data.case_id || 'RTC-CASE';
+    const dateDisplay = data.prepared_date || new Date().toLocaleDateString('en-US');
+
     const subject = encodeURIComponent(
       lang === 'ES'
         ? `Su paquete para la Corte de Vivienda (${data.case_id})`
@@ -37,6 +42,13 @@ export const TenantPrintoutView: React.FC<TenantPrintoutViewProps> = ({
       [
         printout.packet_heading,
         printout.packet_subheading,
+        '',
+        `--- ${lang === 'ES' ? 'IDENTIFICACIÓN DEL CASO' : 'CASE & TENANT IDENTIFICATION'} ---`,
+        `${lang === 'ES' ? 'Inquilino' : 'Tenant Name'}: ${tenantNameDisplay}`,
+        `${lang === 'ES' ? 'Dirección del inmueble' : 'Subject Premises Address'}: ${premisesDisplay}`,
+        `${lang === 'ES' ? 'Expediente' : 'Case ID'}: ${caseIdDisplay}`,
+        `${lang === 'ES' ? 'Fecha' : 'Date'}: ${dateDisplay}`,
+        '--------------------------------------------------',
         '',
         printout.court_reminder,
         '',
@@ -102,20 +114,50 @@ export const TenantPrintoutView: React.FC<TenantPrintoutViewProps> = ({
         aria-label="Printable 1-page tenant handout"
       >
         <header className="sheet-header">
-          <div>
-            <div className="eyebrow" style={{ marginBottom: '4px' }}>
-              {lang === 'ES' ? 'PAQUETE PARA LA CORTE DE VIVIENDA' : 'HOUSING COURT PACKET'}
+          <div className="sheet-header-top">
+            <div>
+              <div className="eyebrow" style={{ marginBottom: '4px' }}>
+                {lang === 'ES' ? 'PAQUETE PARA LA CORTE DE VIVIENDA' : 'HOUSING COURT PACKET'}
+              </div>
+              <h1 className="sheet-heading">{printout.packet_heading}</h1>
+              <div className="sheet-subheading">{printout.packet_subheading}</div>
             </div>
-            <h1 className="sheet-heading">{printout.packet_heading}</h1>
-            <div className="sheet-subheading">{printout.packet_subheading}</div>
+
+            <div className="sheet-lawyer-box">
+              <div className="eyebrow" style={{ marginBottom: '2px' }}>
+                {lang === 'ES' ? 'SU ABOGADO GRATUITO' : 'YOUR FREE LAWYER'}
+              </div>
+              <div className="sheet-lawyer-org">{printout.legal_aid_org}</div>
+              <div className="sheet-lawyer-phone">{printout.legal_aid_phone}</div>
+            </div>
           </div>
 
-          <div className="sheet-lawyer-box">
-            <div className="eyebrow" style={{ marginBottom: '2px' }}>
-              {lang === 'ES' ? 'SU ABOGADO GRATUITO' : 'YOUR FREE LAWYER'}
+          {/* Official Tenant Identification Box */}
+          <div className="tenant-id-box" aria-label="Official tenant identification">
+            <div className="tenant-id-cell">
+              <span className="tenant-id-label">
+                {lang === 'ES' ? 'INQUILINO (DEMANDADO)' : 'TENANT (RESPONDENT)'}
+              </span>
+              <span className="tenant-id-value tenant-id-name">
+                {data.tenant_name?.trim() || 'Anonymous Tenant'}
+              </span>
             </div>
-            <div className="sheet-lawyer-org">{printout.legal_aid_org}</div>
-            <div className="sheet-lawyer-phone">{printout.legal_aid_phone}</div>
+            <div className="tenant-id-cell">
+              <span className="tenant-id-label">
+                {lang === 'ES' ? 'DIRECCIÓN DEL INMUEBLE' : 'SUBJECT PREMISES ADDRESS'}
+              </span>
+              <span className="tenant-id-value">
+                {data.tenant_address?.trim() || data.block_label || 'NYC Housing Court'}
+              </span>
+            </div>
+            <div className="tenant-id-cell tenant-id-meta-cell">
+              <span className="tenant-id-label">
+                {lang === 'ES' ? 'EXPEDIENTE Y FECHA' : 'CASE ID & DATE'}
+              </span>
+              <span className="tenant-id-value mono-val">
+                {data.case_id || 'RTC-CASE'} · {data.prepared_date || new Date().toLocaleDateString('en-US')}
+              </span>
+            </div>
           </div>
         </header>
 

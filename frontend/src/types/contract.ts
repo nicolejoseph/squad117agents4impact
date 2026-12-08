@@ -106,6 +106,8 @@ export interface IntakeAnalysisResponse {
   tenant_printout: TenantPrintout;
 
   // Optional metadata & bilingual support
+  tenant_name?: string;
+  tenant_address?: string;
   case_id?: string;
   analyzed_seconds?: number;
   prepared_date?: string;

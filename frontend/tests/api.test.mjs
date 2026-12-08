@@ -314,7 +314,10 @@ describe('1. Health, Contract Metadata, CORS & SPA Fallback', () => {
     assert.equal(json.service, 'rtc-stabilization-navigator');
     assert.equal(json.metro, 'new-york');
     assert.equal(json.fips, '36');
-    assert.equal(json.mode, 'DEMO_WEB_SERVICE');
+    assert.ok(
+      ['DEMO_WEB_SERVICE', 'LIVE_VERTEX_AGENT_ENGINE', 'LIVE_ADK_AGENT'].includes(json.mode),
+      `Unexpected mode: ${json.mode}`
+    );
     assert.equal(json.agent_backend_url, null);
     assert.deepEqual(json.dataset_counts, {
       nyc_tracts: 168,

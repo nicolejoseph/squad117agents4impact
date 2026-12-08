@@ -93,27 +93,30 @@ export function normalizeStreetText(input: string): string {
     .replace(/\bRoad\b/gi, 'Rd');
 }
 
-function resolveBlockAndTract(normalizedNotes: string): {
+function resolveBlockAndTract(
+  normalizedNotes: string,
+  tenantAddress?: string
+): {
   block: BlockTractRecord;
   customBlockLabel?: string;
   forceSilent: boolean;
   explicitSilentOverrideOnCorroborated: boolean;
 } {
-  const lower = normalizedNotes.toLowerCase();
+  const combined = `${normalizedNotes} ${tenantAddress || ''}`.toLowerCase();
 
   const explicitSilentCue =
-    lower.includes('silent block') ||
-    lower.includes('0 open 311') ||
-    lower.includes('zero open 311') ||
-    lower.includes('no open 311') ||
-    lower.includes('no prior 311') ||
-    lower.includes('has not called 311') ||
-    lower.includes("hasn't called 311") ||
-    lower.includes('never called 311') ||
-    lower.includes('quiet block');
+    combined.includes('silent block') ||
+    combined.includes('0 open 311') ||
+    combined.includes('zero open 311') ||
+    combined.includes('no open 311') ||
+    combined.includes('no prior 311') ||
+    combined.includes('has not called 311') ||
+    combined.includes("hasn't called 311") ||
+    combined.includes('never called 311') ||
+    combined.includes('quiet block');
 
   for (const record of NYC_BLOCKS_DB) {
-    if (lower.includes(record.street_key) || record.aliases.some((a) => lower.includes(a))) {
+    if (combined.includes(record.street_key) || record.aliases.some((a) => combined.includes(a))) {
       return {
         block: record,
         forceSilent: Boolean(record.default_silent || explicitSilentCue),
@@ -123,24 +126,34 @@ function resolveBlockAndTract(normalizedNotes: string): {
   }
 
   // Try extracting any custom street address or 100-block typed by the user
-  const customBlockMatch = normalizedNotes.match(
+  const customBlockMatch = (tenantAddress || normalizedNotes).match(
     /\b(?:(\d{2,4})\s*(?:block\s+of\s+)?)?([EWNS]\s+\d{1,3}\s+(?:St|Ave)|[A-Z][a-zA-Z]+\s+(?:St|Ave|Blvd|Rd|Concourse|Pkwy))\b/
   );
 
   let inferredBorough: BlockTractRecord['borough'] = 'Bronx';
-  if (lower.includes('brooklyn') || lower.includes('kings')) inferredBorough = 'Brooklyn';
-  else if (lower.includes('manhattan') || lower.includes('harlem')) inferredBorough = 'Manhattan';
-  else if (lower.includes('queens') || lower.includes('jamaica') || lower.includes('astoria'))
+  if (combined.includes('brooklyn') || combined.includes('kings')) inferredBorough = 'Brooklyn';
+  else if (combined.includes('manhattan') || combined.includes('harlem') || combined.includes('new york'))
+    inferredBorough = 'Manhattan';
+  else if (combined.includes('queens') || combined.includes('jamaica') || combined.includes('astoria'))
     inferredBorough = 'Queens';
 
   const fallbackBase =
     NYC_BLOCKS_DB.find((b) => b.borough === inferredBorough && !b.default_silent) ||
     NYC_BLOCKS_DB[0];
 
-  const customStreet = customBlockMatch ? customBlockMatch[2] : undefined;
+  const customStreet = customBlockMatch
+    ? customBlockMatch[2]
+    : tenantAddress
+    ? tenantAddress.split(',')[0].trim()
+    : undefined;
+
   return {
     block: fallbackBase,
-    customBlockLabel: customStreet ? `100-block of ${customStreet}` : undefined,
+    customBlockLabel: customStreet
+      ? customStreet.toLowerCase().includes('block')
+        ? customStreet
+        : `100-block of ${customStreet}`
+      : undefined,
     forceSilent: explicitSilentCue,
     explicitSilentOverrideOnCorroborated: explicitSilentCue,
   };
@@ -322,13 +335,15 @@ function detectHazards(notes: string): {
 
 export function analyzeIntakeWithDemoEngine(
   rawNotes: string,
-  presetId?: string
+  presetId?: string,
+  tenantName?: string,
+  tenantAddress?: string
 ): IntakeAnalysisResponse {
   const startMs = Date.now();
   const piiResult = scrubPii(rawNotes);
   const normalizedNotes = normalizeStreetText(piiResult.sanitized);
   const { block, customBlockLabel, explicitSilentOverrideOnCorroborated } =
-    resolveBlockAndTract(normalizedNotes);
+    resolveBlockAndTract(normalizedNotes, tenantAddress);
   const blockLabel = customBlockLabel || block.block_label;
   const hearing = resolveHearingDetails(normalizedNotes, presetId);
   const hazards = detectHazards(normalizedNotes);
@@ -518,10 +533,16 @@ export function analyzeIntakeWithDemoEngine(
       ? ` (${set_aside_311.length} closed/excluded decoy set aside: ${set_aside_311.map((s) => `${s.request_id} — ${s.reason}`).join('; ')})`
       : '';
 
+  const now = new Date();
+  const todayShort = `${String(now.getMonth() + 1).padStart(2, '0')}/${String(now.getDate()).padStart(2, '0')}`;
+  const todayFull = `${todayShort}/${now.getFullYear()}`;
+  const effectiveTenant = tenantName?.trim() || 'Tenant';
+  const effectiveAddress = tenantAddress?.trim() || blockLabel;
+
   const attorney_memo_draft =
     case_status === 'CORROBORATED'
-      ? `Re. ${hearing.hearing_summary.split(' (')[0]} nonpayment hearing, ${block.court_name}. RTC case opened at intake, 12/08.\n\nPosture. Tenant reports active residential hazards on ${blockLabel} — ${kept_311.map((k) => `${k.complaint_type.toLowerCase()} (${k.summary})`).join(', ')}. 311 corroborates each at the block level (open, residential, not yet closed): request IDs ${kept_311.map((k) => k.request_id).join(', ')}.\n\nProposed defense. Habitability & rent-impairing defense under ${statuteRecord.code_citation}; move for rent escrow under RPAPL § 755 pending inspection. Ask the court to order HPD emergency inspection of the unit — the 100-block corroboration supports probable cause but does not itself prove the unit.\n\nRelief parallel track. ${primaryFund.program_name} (primary, requires an open habitability case — satisfied). ${fallbackFund ? `${fallbackFund.program_name} queued as fallback if primary is denied.` : ''}`
-      : `Re. ${hearing.hearing_summary.split(' (')[0]} nonpayment appearance, ${block.court_name}. RTC case opened at intake, 12/08.\n\nPosture. Tenant reports ${hazards.primaryHazardPlainEn} and rent arrears in ${blockLabel} (${tractSummaryPhrase}). Zero open residential 311 complaints are currently on file${setAsideSilentNote} — consistent with documented under-reporting rather than building adequacy.\n\nProposed defense. Assert breach of warranty of habitability under RPL § 235-b and ${statuteRecord.code_citation}; request an immediate court-ordered HPD inspection. Tenant is filing an HPD 311 complaint today (${hazards.hpdCategory}) and gathering dated unit photos.\n\nRelief parallel track. Habitability-gated grants blocked pending open 311. Routed immediately to ${primaryFund.program_name} (primary, requires_open_habitability_case = FALSE) with ${fallbackFund ? fallbackFund.program_name : 'CityFHEPS Prevention'} queued as fallback so emergency rent aid is not delayed.`;
+      ? `Re. ${hearing.hearing_summary.split(' (')[0]} nonpayment hearing, ${block.court_name}. RTC case opened at intake, ${todayShort}.\n\nPosture. ${effectiveTenant} reports active residential hazards on ${effectiveAddress} — ${kept_311.map((k) => `${k.complaint_type.toLowerCase()} (${k.summary})`).join(', ')}. 311 corroborates each at the block level (open, residential, not yet closed): request IDs ${kept_311.map((k) => k.request_id).join(', ')}.\n\nProposed defense. Habitability & rent-impairing defense under ${statuteRecord.code_citation}; move for rent escrow under RPAPL § 755 pending inspection. Ask the court to order HPD emergency inspection of the unit — the 100-block corroboration supports probable cause but does not itself prove the unit.\n\nRelief parallel track. ${primaryFund.program_name} (primary, requires an open habitability case — satisfied). ${fallbackFund ? `${fallbackFund.program_name} queued as fallback if primary is denied.` : ''}`
+      : `Re. ${hearing.hearing_summary.split(' (')[0]} nonpayment appearance, ${block.court_name}. RTC case opened at intake, ${todayShort}.\n\nPosture. ${effectiveTenant} reports ${hazards.primaryHazardPlainEn} and rent arrears at ${effectiveAddress} (${tractSummaryPhrase}). Zero open residential 311 complaints are currently on file${setAsideSilentNote} — consistent with documented under-reporting rather than building adequacy.\n\nProposed defense. Assert breach of warranty of habitability under RPL § 235-b and ${statuteRecord.code_citation}; request an immediate court-ordered HPD inspection. Tenant is filing an HPD 311 complaint today (${hazards.hpdCategory}) and gathering dated unit photos.\n\nRelief parallel track. Habitability-gated grants blocked pending open 311. Routed immediately to ${primaryFund.program_name} (primary, requires_open_habitability_case = FALSE) with ${fallbackFund ? fallbackFund.program_name : 'CityFHEPS Prevention'} queued as fallback so emergency rent aid is not delayed.`;
 
   const scriptEn =
     case_status === 'SILENT_BLOCK_FALLBACK'
@@ -661,9 +682,14 @@ export function analyzeIntakeWithDemoEngine(
     attorney_memo_draft,
     tenant_printout,
     tenant_printout_es,
-    case_id: `RTC-2026-12-08-${caseNum}`,
+    case_id:
+      presetId === 'bronx-corroborated'
+        ? 'RTC-2026-12-08-04'
+        : presetId === 'bronx-silent' || presetId === 'brooklyn-silent'
+        ? 'RTC-2026-12-08-07'
+        : `RTC-${now.getFullYear()}-${todayShort.replace('/', '-')}-${caseNum}`,
     analyzed_seconds: elapsedSeconds,
-    prepared_date: '12/08/2026',
+    prepared_date: todayFull,
     block_label: blockLabel,
     borough: block.borough,
     hearing_short: hearing.hearing_short,

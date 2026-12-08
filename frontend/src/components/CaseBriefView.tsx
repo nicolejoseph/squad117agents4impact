@@ -38,6 +38,16 @@ async function copyTextReliable(text: string): Promise<boolean> {
   }
 }
 
+function getCourtCounty(borough?: string, address?: string): string {
+  const text = `${borough || ''} ${address || ''}`.toUpperCase();
+  if (text.includes('BROOKLYN') || text.includes('KINGS')) return 'KINGS (BROOKLYN)';
+  if (text.includes('MANHATTAN') || text.includes('NEW YORK')) return 'NEW YORK (MANHATTAN)';
+  if (text.includes('QUEENS')) return 'QUEENS';
+  if (text.includes('STATEN ISLAND') || text.includes('RICHMOND')) return 'RICHMOND (STATEN ISLAND)';
+  if (text.includes('BRONX')) return 'BRONX';
+  return borough?.toUpperCase() || 'NEW YORK';
+}
+
 export const CaseBriefView: React.FC<CaseBriefViewProps> = ({
   data,
   agentUrlOverride,
@@ -49,6 +59,7 @@ export const CaseBriefView: React.FC<CaseBriefViewProps> = ({
   const [copiedMemo, setCopiedMemo] = useState(false);
   const [copiedScript, setCopiedScript] = useState(false);
   const [copyAnnouncement, setCopyAnnouncement] = useState('');
+  const [showEngineTrace, setShowEngineTrace] = useState<boolean>(false);
   const memoRef = useRef<HTMLTextAreaElement | null>(null);
   const memoTimerRef = useRef<number | null>(null);
   const scriptTimerRef = useRef<number | null>(null);
@@ -67,6 +78,7 @@ export const CaseBriefView: React.FC<CaseBriefViewProps> = ({
     setFollowUpInput('');
     setCopiedMemo(false);
     setCopiedScript(false);
+    setShowEngineTrace(false);
   }, [data]);
 
   useEffect(() => {
@@ -332,7 +344,54 @@ export const CaseBriefView: React.FC<CaseBriefViewProps> = ({
         </div>
       )}
 
-      {/* 1. 3-Second Verdict Strip */}
+      {/* Formal NYC Housing Court Caption Box */}
+      <section className="court-caption-card" aria-label="NYC Housing Court Caption">
+        <div className="court-caption-header">
+          CIVIL COURT OF THE CITY OF NEW YORK · HOUSING PART · COUNTY OF{' '}
+          {getCourtCounty(data.borough, data.tenant_address)}
+        </div>
+        <div className="court-caption-grid">
+          <div className="court-caption-left">
+            <div className="caption-matter-title">
+              IN THE MATTER OF THE TENANT STABILIZATION INTAKE:
+            </div>
+            <div className="caption-party-name">{data.tenant_name || 'TENANT RESPONDENT'},</div>
+            <div className="caption-party-role">Tenant / Respondent,</div>
+            <div className="caption-versus">- against -</div>
+            <div className="caption-party-name">LANDLORD / OWNER OF RECORD,</div>
+            <div className="caption-party-role">Petitioner / Landlord.</div>
+          </div>
+          <div className="court-caption-divider" aria-hidden="true" />
+          <div className="court-caption-right">
+            <div className="caption-field-row">
+              <span className="caption-field-label">Index / Intake No.:</span>{' '}
+              <span className="mono-id caption-field-val">{data.case_id}</span>
+            </div>
+            <div className="caption-field-row">
+              <span className="caption-field-label">Subject Premises:</span>{' '}
+              <span className="caption-field-val">{data.tenant_address || data.block_label}</span>
+            </div>
+            <div className="caption-field-row">
+              <span className="caption-field-label">Intake Date:</span>{' '}
+              <span className="caption-field-val">{data.prepared_date || 'Today'}</span>
+            </div>
+            <div className="caption-field-row">
+              <span className="caption-field-label">Proceeding:</span>{' '}
+              <span className="caption-field-val">
+                Non-Payment / Habitability Defense (RPAPL § 755 / RPL § 235-b)
+              </span>
+            </div>
+          </div>
+        </div>
+        <div className="court-doc-title">
+          VERIFIED INTAKE BRIEF &amp; STATUTORY STABILIZATION ASSESSMENT
+        </div>
+      </section>
+
+      {/* I. PRELIMINARY STATEMENT & SUMMARY OF RELIEF */}
+      <div className="legal-section-heading">
+        <span className="legal-roman-num">I.</span> PRELIMINARY STATEMENT &amp; SUMMARY OF RELIEF
+      </div>
       <section className="verdict-strip" aria-label="Case verdict summary">
         <div className="verdict-cell">
           <div className="verdict-label">STATUS</div>
@@ -395,13 +454,18 @@ export const CaseBriefView: React.FC<CaseBriefViewProps> = ({
             <>
               <div className="verdict-label">BLOCKED</div>
               <div className="verdict-fund-name struck">
-                {blockedFund?.program_name.replace('Bronx Emergency ', '') || 'Habitability Grant'}
+                {blockedFund?.program_name || 'Habitability-Gated Grant'}
               </div>
               <div className="verdict-sub blocked-note">Requires open 311</div>
             </>
           )}
         </div>
       </section>
+
+      {/* II. VERIFIED 311 EVIDENTIARY RECORD */}
+      <div className="legal-section-heading">
+        <span className="legal-roman-num">II.</span> VERIFIED 311 EVIDENTIARY RECORD (NYC Admin. Code § 27-2005)
+      </div>
 
       {/* 2. 311 Corroboration Card */}
       <section className="section-card">
@@ -630,186 +694,209 @@ export const CaseBriefView: React.FC<CaseBriefViewProps> = ({
         )}
       </section>
 
-      {/* Corroborated (Page 2): Statute/Tract -> Evidentiary Boundary */}
-      {isCorroborated && (
-        <>
-          {renderStatuteAndTractSection()}
-          {renderBoundaryBanner()}
-        </>
-      )}
+      {renderBoundaryBanner()}
 
-      {/* Silent Block (Page 4): Fund Eligibility -> 311 Filing Script -> Evidentiary Boundary -> Statute/Tract */}
-      {!isCorroborated && (
-        <>
-          <section className="section-card">
-            <h2 className="card-serif-title">Fund eligibility</h2>
-            <div className="card-subtitle-sans">Deterministic rules — not a model</div>
+      {/* III. STATUTORY HABITABILITY DEFENSES & MANDATORY ABATEMENTS */}
+      <div className="legal-section-heading">
+        <span className="legal-roman-num">III.</span> STATUTORY HABITABILITY DEFENSES &amp; MANDATORY ABATEMENTS (RPL § 235-b / MDL § 78)
+      </div>
+      {renderStatuteAndTractSection()}
 
-            {data.funds.map((fund) => {
-              const isBlocked = fund.status === 'INELIGIBLE_PENDING_311';
-              const isPrimary = fund.status === 'PRIMARY';
-              return (
-                <div key={fund.program_name} className="fund-row">
-                  <div>
-                    <div className="fund-prog-title">{fund.program_name}</div>
-                    <div className="fund-prog-meta">
-                      {fund.coverage_note ||
-                        `${fund.agency} · ${fund.requires_open_habitability_case ? 'requires open 311' : 'no 311 required'}`}
-                    </div>
-                  </div>
-                  <div className="fund-rationale">
-                    <em
-                      className={`fund-lead-in ${isBlocked ? 'crimson' : isPrimary ? 'emerald' : 'neutral'}`}
-                    >
-                      {isBlocked ? 'Blocked.' : isPrimary ? 'Matched.' : 'Eligible.'}
-                    </em>{' '}
-                    {renderFundRationale(fund.rationale)}
-                  </div>
-                  <div
-                    className={`fund-badge ${isBlocked ? 'crimson' : isPrimary ? 'emerald' : 'neutral'}`}
-                  >
-                    <span
-                      className={`status-dot ${isBlocked ? 'crimson' : isPrimary ? 'emerald' : 'neutral'}`}
-                      aria-hidden="true"
-                    />
-                    {isBlocked ? 'Blocked' : isPrimary ? 'Primary' : 'Fallback'}
-                  </div>
+      {/* IV. EMERGENCY STABILIZATION RELIEF PROGRAMS & ARREARS ALLOCATIONS */}
+      <div className="legal-section-heading">
+        <span className="legal-roman-num">IV.</span> EMERGENCY STABILIZATION RELIEF PROGRAMS &amp; ARREARS ALLOCATIONS
+      </div>
+
+      <section className="section-card">
+        <h2 className="card-serif-title">Fund eligibility</h2>
+        <div className="card-subtitle-sans">Deterministic rules — not a model</div>
+
+        {data.funds.map((fund) => {
+          const isBlocked = fund.status === 'INELIGIBLE_PENDING_311';
+          const isPrimary = fund.status === 'PRIMARY';
+          return (
+            <div key={fund.program_name} className="fund-row">
+              <div>
+                <div className="fund-prog-title">{fund.program_name}</div>
+                <div className="fund-prog-meta">
+                  {fund.coverage_note ||
+                    `${fund.agency} · ${fund.requires_open_habitability_case ? 'requires open 311' : 'no 311 required'}`}
                 </div>
-              );
-            })}
-          </section>
-
-          {data.tenant_printout.silent_block_311_script && (
-            <section className="section-card">
-              <div className="card-header-row">
-                <div>
-                  <h2 className="card-serif-title">311 filing script</h2>
-                  <div className="card-subtitle-sans" style={{ marginBottom: 0 }}>
-                    Added to the tenant printout — does not delay the rent-aid application
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  className={`outline-action-btn ${copiedScript ? 'copied' : ''}`}
-                  onClick={handleCopyScript}
+              </div>
+              <div className="fund-rationale">
+                <em
+                  className={`fund-lead-in ${isBlocked ? 'crimson' : isPrimary ? 'emerald' : 'neutral'}`}
                 >
-                  {copiedScript ? '✓ Copied script' : 'Copy script'}
-                </button>
+                  {isBlocked ? 'Blocked.' : isPrimary ? 'Matched.' : 'Eligible.'}
+                </em>{' '}
+                {renderFundRationale(fund.rationale)}
               </div>
-
-              <div className="script-quote-box">
-                <p className="script-quote-text">{renderHighlightedScript()}</p>
-                <div className="script-call-note">
-                  Call <strong>311</strong>. The call takes about 4 minutes. Keep the complaint
-                  number.
-                </div>
+              <div
+                className={`fund-badge ${isBlocked ? 'crimson' : isPrimary ? 'emerald' : 'neutral'}`}
+              >
+                <span
+                  className={`status-dot ${isBlocked ? 'crimson' : isPrimary ? 'emerald' : 'neutral'}`}
+                  aria-hidden="true"
+                />
+                {isBlocked ? 'Blocked' : isPrimary ? 'Primary' : 'Fallback'}
               </div>
-            </section>
-          )}
+            </div>
+          );
+        })}
+      </section>
 
-          {renderBoundaryBanner()}
-          {renderStatuteAndTractSection()}
-        </>
-      )}
-
-      {/* Live Vertex AI Multi-Agent Trace Card */}
-      {data.agent_trace && data.agent_trace.length > 0 && (
-        <section className="section-card agent-trace-card" aria-label="Live Vertex AI Agent Trace">
+      {data.tenant_printout.silent_block_311_script && (
+        <section className="section-card">
           <div className="card-header-row">
             <div>
-              <div
-                className="eyebrow"
-                style={{
-                  color: '#047857',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                }}
-              >
-                <span className="status-dot emerald" aria-hidden="true" />
-                LIVE VERTEX AI REASONING ENGINE EXECUTION
+              <h2 className="card-serif-title">311 filing script</h2>
+              <div className="card-subtitle-sans" style={{ marginBottom: 0 }}>
+                Added to the tenant printout — does not delay the rent-aid application
               </div>
-              <h2 className="card-serif-title" style={{ fontSize: '18px', marginTop: '2px' }}>
-                Multi-Agent Coordination & BigQuery Vector Search
-              </h2>
             </div>
-            <span
-              className="mono-id"
-              style={{ fontSize: '11px', color: 'var(--ink-secondary)' }}
+            <button
+              type="button"
+              className={`outline-action-btn ${copiedScript ? 'copied' : ''}`}
+              onClick={handleCopyScript}
             >
-              Engine: {data.reasoning_engine_id || '5447456417659224064'}
-            </span>
+              {copiedScript ? '✓ Copied script' : 'Copy script'}
+            </button>
           </div>
 
-          <div className="agent-meta-banner">
-            <div>
-              <strong>Framework:</strong> google-adk (Gemini 2.5 Flash)
+          <div className="script-quote-box">
+            <p className="script-quote-text">{renderHighlightedScript()}</p>
+            <div className="script-call-note">
+              Call <strong>311</strong>. The call takes about 4 minutes. Keep the complaint
+              number.
             </div>
-            <div>
-              <strong>Orchestrator:</strong> housing_orchestrator
-            </div>
-            <div>
-              <strong>Specialist:</strong> evidence_agent
-            </div>
-            <div>
-              <strong>BigQuery Index:</strong> a4i_housing.complaints_embedded (us.a4i-vertex)
-            </div>
-          </div>
-
-          <div className="agent-trace-timeline">
-            {data.agent_trace.map((step) => (
-              <div key={step.step} className={`agent-trace-item type-${step.type}`}>
-                <div className="agent-trace-step-num">Step {step.step}</div>
-                <div className="agent-trace-body">
-                  <div className="agent-trace-author-row">
-                    <span className="agent-badge">{step.author}</span>
-                    {step.type === 'transfer' && (
-                      <span className="agent-action-tag transfer">
-                        → Transfer to {step.agent_name}
-                      </span>
-                    )}
-                    {step.type === 'tool_call' && (
-                      <span className="agent-action-tag call">
-                        ⚙ Tool: {step.tool_name}
-                      </span>
-                    )}
-                    {step.type === 'tool_response' && (
-                      <span className="agent-action-tag response">
-                        ✓ BigQuery Vector Response (
-                        {step.tool_response?.matches_count ?? 0} matches)
-                      </span>
-                    )}
-                    {step.type === 'agent_synthesis' && (
-                      <span className="agent-action-tag synthesis">
-                        ✦ Synthesis ({step.model_version || 'Gemini 2.5 Flash'})
-                      </span>
-                    )}
-                  </div>
-
-                  {step.tool_args && (
-                    <div className="agent-trace-detail-code">
-                      <strong>Args:</strong> {JSON.stringify(step.tool_args, null, 2)}
-                    </div>
-                  )}
-                  {step.tool_response && (
-                    <div className="agent-trace-detail-code">
-                      <strong>Queried:</strong>{' '}
-                      {step.tool_response.tables_queried?.join(', ') ||
-                        '1010117218695.a4i_housing.complaints_embedded'}
-                      <br />
-                      <strong>Method:</strong>{' '}
-                      {step.tool_response.method || 'BigQuery AI.EMBED + VECTOR_SEARCH'}
-                    </div>
-                  )}
-                  {step.text && (
-                    <div className="agent-trace-text-box">{step.text}</div>
-                  )}
-                </div>
-              </div>
-            ))}
           </div>
         </section>
       )}
+
+      {/* Live Vertex AI Reasoning Engine Execution Trace - Collapsed under CTA toggle */}
+      {data.agent_trace && data.agent_trace.length > 0 && (
+        <>
+          <div className="agent-trace-toggle-bar no-print">
+            <button
+              type="button"
+              className="agent-trace-cta-btn"
+              onClick={() => setShowEngineTrace((prev) => !prev)}
+              aria-expanded={showEngineTrace}
+            >
+              <span className="cta-icon">⚙</span>
+              <span>
+                {showEngineTrace
+                  ? 'Hide Vertex AI Reasoning Engine Execution Trace ▲'
+                  : 'View Vertex AI Reasoning Engine Execution Trace (Multi-Agent Audit Log) ▼'}
+              </span>
+              <span className="cta-badge">{data.tools_called?.length || 2} agent tools called</span>
+            </button>
+          </div>
+
+          {showEngineTrace && (
+            <section className="section-card agent-trace-card" aria-label="Live Vertex AI Agent Trace">
+              <div className="card-header-row">
+                <div>
+                  <div
+                    className="eyebrow"
+                    style={{
+                      color: '#047857',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                    }}
+                  >
+                    <span className="status-dot emerald" aria-hidden="true" />
+                    LIVE VERTEX AI REASONING ENGINE EXECUTION
+                  </div>
+                  <h2 className="card-serif-title" style={{ fontSize: '18px', marginTop: '2px' }}>
+                    Multi-Agent Coordination &amp; BigQuery Vector Search
+                  </h2>
+                </div>
+                <span
+                  className="mono-id"
+                  style={{ fontSize: '11px', color: 'var(--ink-secondary)' }}
+                >
+                  Engine: {data.reasoning_engine_id || '5447456417659224064'}
+                </span>
+              </div>
+
+              <div className="agent-meta-banner">
+                <div>
+                  <strong>Framework:</strong> google-adk (Gemini 2.5 Flash)
+                </div>
+                <div>
+                  <strong>Orchestrator:</strong> housing_orchestrator
+                </div>
+                <div>
+                  <strong>Specialist:</strong> evidence_agent
+                </div>
+                <div>
+                  <strong>BigQuery Index:</strong> a4i_housing.complaints_embedded (us.a4i-vertex)
+                </div>
+              </div>
+
+              <div className="agent-trace-timeline">
+                {data.agent_trace.map((step) => (
+                  <div key={step.step} className={`agent-trace-item type-${step.type}`}>
+                    <div className="agent-trace-step-num">Step {step.step}</div>
+                    <div className="agent-trace-body">
+                      <div className="agent-trace-author-row">
+                        <span className="agent-badge">{step.author}</span>
+                        {step.type === 'transfer' && (
+                          <span className="agent-action-tag transfer">
+                            → Transfer to {step.agent_name}
+                          </span>
+                        )}
+                        {step.type === 'tool_call' && (
+                          <span className="agent-action-tag call">
+                            ⚙ Tool: {step.tool_name}
+                          </span>
+                        )}
+                        {step.type === 'tool_response' && (
+                          <span className="agent-action-tag response">
+                            ✓ BigQuery Vector Response (
+                            {step.tool_response?.matches_count ?? 0} matches)
+                          </span>
+                        )}
+                        {step.type === 'agent_synthesis' && (
+                          <span className="agent-action-tag synthesis">
+                            ✦ Synthesis ({step.model_version || 'Gemini 2.5 Flash'})
+                          </span>
+                        )}
+                      </div>
+
+                      {step.tool_args && (
+                        <div className="agent-trace-detail-code">
+                          <strong>Args:</strong> {JSON.stringify(step.tool_args, null, 2)}
+                        </div>
+                      )}
+                      {step.tool_response && (
+                        <div className="agent-trace-detail-code">
+                          <strong>Queried:</strong>{' '}
+                          {step.tool_response.tables_queried?.join(', ') ||
+                            '1010117218695.a4i_housing.complaints_embedded'}
+                          <br />
+                          <strong>Method:</strong>{' '}
+                          {step.tool_response.method || 'BigQuery AI.EMBED + VECTOR_SEARCH'}
+                        </div>
+                      )}
+                      {step.text && (
+                        <div className="agent-trace-text-box">{step.text}</div>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+        </>
+      )}
+
+      {/* V. ATTORNEY INTAKE AFFIRMATION & RECOMMENDED PLEADINGS */}
+      <div className="legal-section-heading">
+        <span className="legal-roman-num">V.</span> ATTORNEY INTAKE AFFIRMATION &amp; RECOMMENDED PLEADINGS
+      </div>
 
       {/* Editable Attorney Memo */}
       <section className="section-card">
@@ -843,6 +930,35 @@ export const CaseBriefView: React.FC<CaseBriefViewProps> = ({
           value={memoText}
           onChange={(e) => setMemoText(e.target.value)}
         />
+      </section>
+
+      {/* Formal Attorney / Paralegal Verification Block */}
+      <section
+        className="legal-affirmation-card"
+        aria-label="Legal Affirmation pursuant to CPLR § 2106"
+      >
+        <div className="legal-affirmation-header">
+          ATTORNEY / PARALEGAL AFFIRMATION PURSUANT TO CPLR § 2106 AND 22 NYCRR § 130-1.1-a:
+        </div>
+        <p className="legal-affirmation-body">
+          I affirm under penalty of perjury that the foregoing intake brief has been prepared for
+          Right-to-Counsel defense, habitability counterclaim formulation, and emergency stabilization
+          assistance allocation.
+        </p>
+        <div className="legal-signature-row">
+          <div className="legal-signature-meta">
+            <div>
+              <strong>Dated:</strong> {data.prepared_date || 'Today'}
+            </div>
+            <div>New York, New York</div>
+          </div>
+          <div className="legal-signature-block">
+            <div className="legal-signature-line" aria-hidden="true" />
+            <div className="legal-signatory-title">
+              Intake Specialist / Right-to-Counsel Staff Paralegal
+            </div>
+          </div>
+        </div>
       </section>
 
       {/* Quiet Optional Multi-Turn Follow-up Bar */}

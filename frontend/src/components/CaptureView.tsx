@@ -8,6 +8,10 @@ interface CaptureViewProps {
   onAnalyze: () => void;
   onOpenApiModal: () => void;
   hasCustomAgentUrl: boolean;
+  tenantName: string;
+  tenantAddress: string;
+  onChangeTenantName: (val: string) => void;
+  onChangeTenantAddress: (val: string) => void;
 }
 
 type SpeechLang = 'en-US' | 'es-US';
@@ -44,10 +48,17 @@ export const CaptureView: React.FC<CaptureViewProps> = ({
   onAnalyze,
   onOpenApiModal,
   hasCustomAgentUrl,
+  tenantName,
+  tenantAddress,
+  onChangeTenantName,
+  onChangeTenantAddress,
 }) => {
   const [elapsedSec, setElapsedSec] = useState<number>(0);
   const [activeVoiceLang, setActiveVoiceLang] = useState<SpeechLang | null>(null);
   const [voiceToast, setVoiceToast] = useState<string | null>(null);
+  const [validationError, setValidationError] = useState<string | null>(null);
+  const [nameError, setNameError] = useState<boolean>(false);
+  const [addressError, setAddressError] = useState<boolean>(false);
   const recognitionRef = useRef<any>(null);
   const notesRef = useRef<string>(notes);
 
@@ -141,12 +152,59 @@ export const CaptureView: React.FC<CaptureViewProps> = ({
     setActiveVoiceLang(lang);
   };
 
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && notes.trim() && !isAnalyzing) {
-      e.preventDefault();
+  const triggerAnalysis = () => {
+    const missingName = !tenantName.trim();
+    const missingAddress = !tenantAddress.trim();
+
+    if (missingName || missingAddress) {
+      setValidationError(
+        'Tenant Full Name and Subject Premises Address are required before generating the legal case brief. Please complete these fields.'
+      );
+      setNameError(missingName);
+      setAddressError(missingAddress);
+      return;
+    }
+
+    setValidationError(null);
+    setNameError(false);
+    setAddressError(false);
+
+    if (notes.trim() && !isAnalyzing) {
       onAnalyze();
     }
   };
+
+  const handleNameChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const val = e.target.value;
+    onChangeTenantName(val);
+    if (val.trim()) {
+      setNameError(false);
+      setValidationError(null);
+    }
+  };
+
+  const handleAddressChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const val = e.target.value;
+    onChangeTenantAddress(val);
+    if (val.trim()) {
+      setAddressError(false);
+      setValidationError(null);
+    }
+  };
+
+  const handleKeyDown = (
+    e: React.KeyboardEvent<HTMLTextAreaElement | HTMLInputElement>
+  ) => {
+    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+      e.preventDefault();
+      if (!isAnalyzing) {
+        triggerAnalysis();
+      }
+    }
+  };
+
+  const showNameError = nameError && !tenantName.trim();
+  const showAddressError = addressError && !tenantAddress.trim();
 
   return (
     <main className="column-capture">
@@ -157,6 +215,72 @@ export const CaptureView: React.FC<CaptureViewProps> = ({
         Hazards, hearing date, the address block. The agent corroborates against 311 and matches an
         open stabilization fund.
       </p>
+
+      {/* Tenant & Premises Identification Card */}
+      <section className="tenant-identification-card" aria-labelledby="tenant-card-heading">
+        <div className="tenant-card-header">
+          <div className="tenant-card-title-group">
+            <span className="eyebrow" style={{ marginBottom: '2px' }}>
+              MANDATORY CASE PARTIES
+            </span>
+            <h2 id="tenant-card-heading" className="tenant-card-title">
+              Tenant & Premises Identification
+            </h2>
+          </div>
+          <span className="tenant-card-meta-pill">
+            Required for case brief & handout
+          </span>
+        </div>
+
+        {validationError && (
+          <div className="tenant-validation-banner" role="alert" aria-live="assertive">
+            <span className="validation-banner-icon" aria-hidden="true">⚠️</span>
+            <span className="validation-banner-text">{validationError}</span>
+          </div>
+        )}
+
+        <div className="tenant-inputs-grid">
+          <div className="tenant-input-group">
+            <div className="tenant-input-header">
+              <label htmlFor="tenant-name-input" className="tenant-input-label">
+                Tenant Full Name (Respondent)
+              </label>
+              <span className="required-badge" aria-label="Required field">Required</span>
+            </div>
+            <input
+              id="tenant-name-input"
+              type="text"
+              className={`tenant-text-input ${showNameError ? 'input-error' : ''}`}
+              placeholder="e.g. Maria Rodriguez"
+              value={tenantName}
+              onChange={handleNameChange}
+              onKeyDown={handleKeyDown}
+              aria-required="true"
+              aria-invalid={showNameError}
+            />
+          </div>
+
+          <div className="tenant-input-group">
+            <div className="tenant-input-header">
+              <label htmlFor="tenant-address-input" className="tenant-input-label">
+                Subject Premises Address
+              </label>
+              <span className="required-badge" aria-label="Required field">Required</span>
+            </div>
+            <input
+              id="tenant-address-input"
+              type="text"
+              className={`tenant-text-input ${showAddressError ? 'input-error' : ''}`}
+              placeholder="e.g. 149 E 149th St, Apt 4B, Bronx, NY 10451"
+              value={tenantAddress}
+              onChange={handleAddressChange}
+              onKeyDown={handleKeyDown}
+              aria-required="true"
+              aria-invalid={showAddressError}
+            />
+          </div>
+        </div>
+      </section>
 
       <div className="notes-card">
         <textarea
@@ -235,7 +359,7 @@ export const CaptureView: React.FC<CaptureViewProps> = ({
             disabled={!notes.trim() || isAnalyzing}
             aria-busy={isAnalyzing}
             aria-keyshortcuts="Control+Enter Meta+Enter"
-            onClick={onAnalyze}
+            onClick={triggerAnalysis}
           >
             {isAnalyzing ? (
               <>

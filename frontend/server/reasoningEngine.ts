@@ -303,18 +303,35 @@ export async function queryReasoningEngine(
           } else if (part.function_response) {
             const fr = part.function_response;
             const resObj = fr.response || {};
+            const payload = (resObj.result && typeof resObj.result === 'object')
+              ? resObj.result
+              : (resObj.output && typeof resObj.output === 'object')
+                ? resObj.output
+                : resObj;
 
-            if (resObj.sources?.tables_queried && Array.isArray(resObj.sources.tables_queried)) {
-              for (const tbl of resObj.sources.tables_queried) {
+            const tables = payload.sources?.tables_queried || resObj.sources?.tables_queried;
+            if (Array.isArray(tables)) {
+              for (const tbl of tables) {
                 if (!tables_queried.includes(tbl)) tables_queried.push(tbl);
               }
             }
 
-            if (Array.isArray(resObj.corroborated_open_residential_matches)) {
-              corroborated_matches = resObj.corroborated_open_residential_matches;
+            const rawCorroborated =
+              payload.corroborated_open_residential_matches ||
+              resObj.corroborated_open_residential_matches ||
+              payload.corroborated_matches ||
+              resObj.corroborated_matches;
+            if (Array.isArray(rawCorroborated)) {
+              corroborated_matches = rawCorroborated;
             }
-            if (Array.isArray(resObj.excluded_near_miss_candidates)) {
-              excluded_candidates = resObj.excluded_near_miss_candidates;
+
+            const rawExcluded =
+              payload.excluded_near_miss_candidates ||
+              resObj.excluded_near_miss_candidates ||
+              payload.excluded_candidates ||
+              resObj.excluded_candidates;
+            if (Array.isArray(rawExcluded)) {
+              excluded_candidates = rawExcluded;
             }
 
             agent_trace.push({
@@ -323,11 +340,17 @@ export async function queryReasoningEngine(
               type: 'tool_response',
               tool_name: fr.name,
               tool_response: {
-                matches_count: resObj.corroborated_count ?? (Array.isArray(resObj.corroborated_open_residential_matches) ? resObj.corroborated_open_residential_matches.length : undefined),
-                excluded_count: resObj.excluded_count ?? (Array.isArray(resObj.excluded_near_miss_candidates) ? resObj.excluded_near_miss_candidates.length : undefined),
-                tool_used: resObj.sources?.tool_used,
-                method: resObj.sources?.method,
-                tables_queried: resObj.sources?.tables_queried,
+                matches_count:
+                  payload.corroborated_count ??
+                  resObj.corroborated_count ??
+                  corroborated_matches.length,
+                excluded_count:
+                  payload.excluded_count ??
+                  resObj.excluded_count ??
+                  excluded_candidates.length,
+                tool_used: payload.sources?.tool_used || resObj.sources?.tool_used,
+                method: payload.sources?.method || resObj.sources?.method,
+                tables_queried: tables || resObj.sources?.tables_queried,
               },
               model_version: modelVersion,
               timestamp,
